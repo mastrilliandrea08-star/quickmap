@@ -4,6 +4,16 @@ Mouse button remapping for Linux (Wayland and X11), with macros, a system tray i
 the settings stored in the mouse itself (DPI, polling rate, onboard buttons, lighting).
 Built for KDE Plasma, for mice only.
 
+| Mappings | Macros |
+|---|---|
+| ![Mappings page](docs/screenshots/mappings.png) | ![Macros page](docs/screenshots/macros.png) |
+| **Device: DPI and polling rate** | **Device: buttons stored in the mouse** |
+| ![Device page, DPI levels](docs/screenshots/device-dpi.png) | ![Device page, onboard buttons](docs/screenshots/device-buttons.png) |
+
+> **Tested on:** Arch Linux, KDE Plasma 6 on Wayland, with a Logitech G305 (Lightspeed
+> receiver). Other desktops and other mice supported by libratbag should work but have
+> not been tried yet: reports are welcome.
+
 ## Features
 - **Mappings**: any mouse button (side buttons, middle, right, wheel up/down/left/right)
   can become a key, a shortcut (e.g. Ctrl+Shift+T), another mouse button, a macro,
@@ -159,3 +169,10 @@ Environment variables used by the tests: `QM_VIRTUAL_NAME` (virtual device name)
 `QM_KEEP_ENABLED=1` (do not turn remapping off at startup), `QM_PAGE` / `QM_TAB` (open the
 window on a page and tab, e.g. `QM_PAGE=2 QM_TAB=1 quickmap --gui` for the Device page,
 Buttons tab).
+
+## License
+QuickMap is free software, released under the [GNU General Public License v3.0 or
+later](LICENSE). It is built with [Slint](https://slint.dev) (used under its GPLv3
+license), [evdev](https://crates.io/crates/evdev), [ksni](https://crates.io/crates/ksni),
+[zbus](https://crates.io/crates/zbus) and [serde](https://serde.rs); the Device page uses
+the `ratbagd` service from [libratbag](https://github.com/libratbag/libratbag).

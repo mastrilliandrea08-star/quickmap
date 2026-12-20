@@ -37,7 +37,7 @@ fn main() {
     }
 
     let (handle, rx) = engine::channel();
-    let gui: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
+    let gui: tray::Gui = Arc::new(Mutex::new(None));
 
     let tray = tray::Tray { cfg: config::load(), engine: handle.clone(), gui: gui.clone() };
     let tray_handle = match tray.spawn() {
@@ -77,8 +77,5 @@ fn main() {
         std::process::exit(1);
     }
     let _ = std::fs::remove_file(ipc::socket_path());
-    let child = gui.lock().unwrap().take();
-    if let Some(mut c) = child {
-        let _ = c.kill();
-    }
+    tray::close_gui(&gui);
 }

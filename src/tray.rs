@@ -2,24 +2,41 @@
 
 use crate::config::{self, Config};
 use crate::engine::{Ctrl, EngineHandle};
-use std::process::Child;
 use std::sync::{Arc, Mutex};
 
 pub struct Tray {
     pub cfg: Config,
     pub engine: EngineHandle,
-    pub gui: Arc<Mutex<Option<Child>>>,
+    pub gui: Gui,
 }
 
-pub fn open_gui(gui: &Arc<Mutex<Option<Child>>>) {
+/// PID della finestra aperta (None se chiusa).
+pub type Gui = Arc<Mutex<Option<u32>>>;
+
+pub fn open_gui(gui: &Gui) {
     let mut g = gui.lock().unwrap();
-    if let Some(c) = g.as_mut() {
-        if matches!(c.try_wait(), Ok(None)) {
-            return; // già aperta
-        }
+    if g.is_some() {
+        return; // già aperta
     }
-    if let Ok(exe) = std::env::current_exe() {
-        *g = std::process::Command::new(exe).arg("--gui").spawn().ok();
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(mut child) = std::process::Command::new(exe).arg("--gui").spawn() else { return };
+    let pid = child.id();
+    *g = Some(pid);
+    // raccoglie il processo appena la finestra si chiude (niente zombie)
+    let gui = gui.clone();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        let mut g = gui.lock().unwrap();
+        if *g == Some(pid) {
+            *g = None;
+        }
+    });
+}
+
+/// Chiude la finestra se è aperta.
+pub fn close_gui(gui: &Gui) {
+    if let Some(pid) = *gui.lock().unwrap() {
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
     }
 }
 
@@ -132,9 +149,7 @@ impl ksni::Tray for Tray {
                 label: "Esci".into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|t: &mut Self| {
-                    if let Some(mut c) = t.gui.lock().unwrap().take() {
-                        let _ = c.kill();
-                    }
+                    close_gui(&t.gui);
                     t.engine.send(Ctrl::Quit);
                 }),
                 ..Default::default()

@@ -29,7 +29,10 @@ struct State {
     target: Target,
     last_end: Option<SystemTime>,
     file_mtime: Option<SystemTime>,
-    /// Unsaved changes (the service does not see them until Save is pressed).
+    /// The configuration as last saved (JSON): the window has unsaved changes
+    /// only when the current one differs from it.
+    saved: String,
+    /// Unsaved changes (the service does not see them until Apply is pressed).
     dirty: bool,
     ipc: Sender<&'static str>,
 }
@@ -67,9 +70,23 @@ fn sort_combo(mut k: Vec<u16>) -> Vec<u16> {
 
 // ------------------------------------------------------------------ saving
 
-fn set_dirty(v: bool) {
-    with(|s| s.dirty = v);
+fn snapshot(cfg: &Config) -> String {
+    serde_json::to_string(cfg).unwrap_or_default()
+}
+
+/// Recomputes the unsaved-changes flag by comparing with the saved configuration.
+fn update_dirty() {
+    let v = with(|s| {
+        s.dirty = snapshot(&s.cfg) != s.saved;
+        s.dirty
+    });
     win().global::<App>().set_dirty(v);
+}
+
+/// Takes the current configuration as the saved one.
+fn mark_saved() {
+    with(|s| s.saved = snapshot(&s.cfg));
+    update_dirty();
 }
 
 /// Writes the configuration and notifies the service. Returns false if saving fails.
@@ -83,14 +100,14 @@ fn save() -> bool {
         ok
     });
     if ok {
-        set_dirty(false);
+        mark_saved();
     }
     ok
 }
 
-/// Marks a change: it stays in the window until Save is pressed.
+/// After a change: it stays in the window until Apply is pressed.
 fn save_soon() {
-    set_dirty(true);
+    update_dirty();
 }
 
 /// Discards the changes and reloads the saved configuration.
@@ -99,7 +116,7 @@ fn revert() {
         s.cfg = config::load();
         s.file_mtime = mtime();
     });
-    set_dirty(false);
+    mark_saved();
     refresh_all();
 }
 
@@ -354,6 +371,10 @@ fn connect(ui: &AppWindow) {
     app.on_set_enabled(|v| {
         with(|s| {
             s.cfg.enabled = v;
+            if let Ok(mut saved) = serde_json::from_str::<Config>(&s.saved) {
+                saved.enabled = v;
+                s.saved = snapshot(&saved);
+            }
             let mut disk = config::load();
             disk.enabled = v;
             if config::save(&disk).is_ok() {
@@ -369,7 +390,7 @@ fn connect(ui: &AppWindow) {
     app.on_revert(revert);
     app.on_close_cancel(|| win().global::<App>().set_confirm_close(false));
     app.on_close_discard(|| {
-        set_dirty(false);
+        with(|s| s.dirty = false);
         let ui = win();
         ui.global::<App>().set_confirm_close(false);
         let _ = ui.hide();
@@ -708,6 +729,7 @@ pub fn run() {
 
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
     let cfg = config::load();
+    let saved = snapshot(&cfg);
     ST.with(|s| {
         *s.borrow_mut() = Some(State {
             profile: if cfg.profiles.is_empty() { None } else { Some(0) },
@@ -718,6 +740,7 @@ pub fn run() {
             target: Target::None,
             last_end: None,
             file_mtime: mtime(),
+            saved,
             dirty: false,
             ipc: tx,
         })
@@ -733,6 +756,7 @@ pub fn run() {
             if m != s.file_mtime && s.capture.is_none() && !s.dirty {
                 s.file_mtime = m;
                 s.cfg = config::load();
+                s.saved = snapshot(&s.cfg);
                 true
             } else {
                 false

@@ -11,7 +11,7 @@ Inspired by input-remapper, but simpler and for mice only. Built for KDE Plasma.
 - **Macros**: record them from the keyboard or enter them by hand. Each step has keys
   (combinations too), a *hold time* and a *delay after*. Optional "repeat while the
   button is held".
-- **Explicit saving**: changes stay in the window until you press **Save**, so you can
+- **Explicit saving**: changes stay in the window until you press **Apply** (always in the sidebar), so you can
   build a macro calmly without the service changing anything halfway. You can also
   discard changes, and closing the window with unsaved changes asks whether to save them.
 - **Same pointer feel**: on KDE, the acceleration, speed and scrolling settings of the

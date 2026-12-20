@@ -63,7 +63,7 @@ export global App {
     in property <string> capture-preview;
 
     callback set-enabled(bool);
-    // explicit saving: nothing reaches the service until Save is pressed
+    // explicit saving: nothing reaches the service until Apply is pressed
     in property <bool> dirty;
     in property <bool> confirm-close;
     callback save();
@@ -1165,35 +1165,27 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                 }
-                if App.dirty: Rectangle {
-                    border-radius: Theme.radius;
-                    background: Theme.accent.with-alpha(0.12);
-                    height: dl.preferred-height;
-                    dl := VerticalLayout {
-                        padding: 8px;
-                        spacing: 8px;
-                        Text {
-                            text: "Unsaved changes";
-                            color: Theme.fg;
-                            font-size: Theme.font-size * 0.9;
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            QButton {
-                                horizontal-stretch: 1;
-                                primary: true;
-                                text: "Save";
-                                clicked => {
-                                    App.save();
-                                }
-                            }
-                            QButton {
-                                icon: @image-url("icons/refresh.svg");
-                                tip: "Discard changes";
-                                clicked => {
-                                    App.revert();
-                                }
-                            }
+                NavItem {
+                    text: App.dirty ? "Apply  ●" : "Apply";
+                    icon: @image-url("icons/check.svg");
+                    clicked => {
+                        App.save();
+                    }
+                }
+                if App.dirty: HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 6px;
+                    Dim {
+                        horizontal-stretch: 1;
+                        text: "Unsaved changes";
+                        font-size: Theme.font-size * 0.9;
+                        vertical-alignment: center;
+                    }
+                    QButton {
+                        icon: @image-url("icons/refresh.svg");
+                        tip: "Discard changes";
+                        clicked => {
+                            App.revert();
                         }
                     }
                 }

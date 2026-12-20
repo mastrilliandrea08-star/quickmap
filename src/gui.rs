@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 slint::include_modules!();
 
+mod device;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
     None,
@@ -18,6 +20,8 @@ enum Target {
     StepAdd,
     StepReplace(usize),
     Record,
+    /// Keys for a button stored in the mouse (Device page).
+    ObKeys(usize),
 }
 
 struct State {
@@ -35,6 +39,8 @@ struct State {
     /// Unsaved changes (the service does not see them until Apply is pressed).
     dirty: bool,
     ipc: Sender<&'static str>,
+    /// Mice and their onboard settings (Device page).
+    dev: device::DevState,
 }
 
 thread_local! {
@@ -77,7 +83,7 @@ fn snapshot(cfg: &Config) -> String {
 /// Recomputes the unsaved-changes flag by comparing with the saved configuration.
 fn update_dirty() {
     let v = with(|s| {
-        s.dirty = snapshot(&s.cfg) != s.saved;
+        s.dirty = snapshot(&s.cfg) != s.saved || s.dev.dirty();
         s.dirty
     });
     win().global::<App>().set_dirty(v);
@@ -89,9 +95,14 @@ fn mark_saved() {
     update_dirty();
 }
 
-/// Writes the configuration and notifies the service. Returns false if saving fails.
+/// Writes the configuration and notifies the service, and writes the pending
+/// onboard settings to the mice. Returns false if saving the configuration fails.
 fn save() -> bool {
+    device::apply_all();
     let ok = with(|s| {
+        if snapshot(&s.cfg) == s.saved {
+            return true;
+        }
         let ok = config::save(&s.cfg).is_ok();
         if ok {
             s.file_mtime = mtime();
@@ -116,6 +127,7 @@ fn revert() {
         s.cfg = config::load();
         s.file_mtime = mtime();
     });
+    device::revert();
     mark_saved();
     refresh_all();
 }
@@ -316,6 +328,10 @@ fn on_chord(ev: CapEvent) {
                 refresh_mappings();
                 save_soon();
             }
+            Target::ObKeys(i) => {
+                stop_capture();
+                device::on_chord(i, k);
+            }
             Target::StepAdd | Target::StepReplace(_) => {
                 stop_capture();
                 with(|s| {
@@ -404,6 +420,8 @@ fn connect(ui: &AppWindow) {
     });
 
     // profiles
+    device::connect(&app);
+
     app.on_new_profile(|| {
         with(|s| {
             let n = s.cfg.profiles.len() + 1;
@@ -725,6 +743,14 @@ pub fn run() {
     apply_theme(&ui);
     let app = ui.global::<App>();
     app.set_service(service);
+    // for tests and screenshots: QM_PAGE=2 QM_TAB=1 opens the Device page on the Buttons tab
+    let env_int = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<i32>().ok());
+    if let Some(p) = env_int("QM_PAGE") {
+        app.set_page(p);
+    }
+    if let Some(t) = env_int("QM_TAB") {
+        app.set_dev_tab(t);
+    }
     app.set_special_keys(strings(keys::SPECIAL.iter().map(|&k| keys::name(k))));
 
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
@@ -743,10 +769,15 @@ pub fn run() {
             saved,
             dirty: false,
             ipc: tx,
+            dev: Default::default(),
         })
     });
     connect(&ui);
     refresh_all();
+    device::refresh();
+    device::load_async();
+    device::watch();
+    let _poll = device::start_polling();
 
     // external changes (e.g. from the tray): reload the configuration
     let watcher = slint::Timer::default();
@@ -778,6 +809,7 @@ pub fn run() {
 
     ui.run().expect("window error");
     stop_capture();
+    device::wait_pending();
     // give the IPC thread time to deliver the last "reload"
     std::thread::sleep(Duration::from_millis(100));
 }

@@ -1,7 +1,8 @@
 # QuickMap
 
-Mouse button remapping for Linux (Wayland and X11), with macros and a system tray icon.
-Inspired by input-remapper, but simpler and for mice only. Built for KDE Plasma.
+Mouse button remapping for Linux (Wayland and X11), with macros, a system tray icon and
+the settings stored in the mouse itself (DPI, polling rate, onboard buttons, lighting).
+Built for KDE Plasma, for mice only.
 
 ## Features
 - **Mappings**: any mouse button (side buttons, middle, right, wheel up/down/left/right)
@@ -18,9 +19,22 @@ Inspired by input-remapper, but simpler and for mice only. Built for KDE Plasma.
   physical mouse are copied automatically to the remapped mouse (see below).
 - **Native look**: colors and font are read from `~/.config/kdeglobals` (Plasma theme,
   light or dark).
+- **Device settings stored in the mouse** (the "Device" page), for every mouse supported
+  by libratbag:
+  - DPI levels: value (only the steps the mouse allows; separate X/Y where supported),
+    enabled or disabled, the active level and the default level used at power-on. The
+    DPI button on the mouse cycles through the enabled levels.
+  - Polling rate, debounce time and angle snapping, where the mouse supports them.
+  - Onboard profiles: choose, enable or disable, rename and make active.
+  - Onboard button mappings (mouse button, special function such as "DPI cycle up", key
+    or key macro): they work on any computer, even without QuickMap.
+  - Lighting: mode, color, effect duration and brightness.
+  - Presets: save the settings of an onboard profile on this computer and load them back.
 
 ## Requirements
 - Your user must be in the `input` group (for `/dev/input/event*` and `/dev/uinput`).
+- For the Device page: `ratbagd` from libratbag (`sudo pacman -S libratbag`, then
+  `sudo systemctl enable --now ratbagd`). The rest of the app works without it.
 - Rust (rustup) to build.
 - For the tests: `python-evdev`.
 
@@ -83,7 +97,7 @@ press and release Ctrl, Shift and Alt on both sides and the Meta key.
 
 ### The virtual mouse and KDE settings
 While a mouse is remapped, the system sees the virtual device "QuickMap" instead of the
-real mouse (input-remapper works the same way). KWin applies acceleration and scrolling
+real mouse. KWin applies acceleration and scrolling
 per device, so "QuickMap" would get the default settings (adaptive acceleration) and the
 pointer would feel different. To avoid this, the service copies the acceleration profile,
 speed, scroll factor, natural scrolling, left-handed mode and middle-button emulation
@@ -91,18 +105,38 @@ from the physical mouse to the virtual device over KWin's D-Bus interface: when 
 the mouse and on every save. If you change your mouse settings while it is remapped,
 turn remapping off and on again to copy them over.
 
+### Device settings (ratbagd)
+The Device page talks to `ratbagd`, the libratbag daemon, over the
+system D-Bus (`org.freedesktop.ratbag1`). No root and no udev rules are needed. The page
+is built from what each mouse reports (levels, allowed DPI steps, polling rates, button
+action types, LEDs), so there is no model-specific code: a mouse that libratbag does not
+support shows a message instead.
+
+Changes stay in the window like everything else; **Apply** writes only the values that
+changed and then commits them, so the mouse stores them in its own memory. The window
+then rereads the mouse and tells you if a value was not accepted. It also rereads when
+another program (for example `ratbagctl`) changes something or a mouse is plugged in.
+ratbagd reads a mouse only once, when it appears, so it does not notice when the DPI
+button on the mouse changes the active level. For Logitech mice QuickMap asks the mouse
+directly (HID++ through the receiver, `src/hidpp.rs`): while the Device page is open,
+the window follows the DPI button within a couple of seconds. Nothing is read from the
+mouse while the window is closed. For other brands
+the active level shown is the one ratbagd knows. Macros stored in the mouse keep the
+order of the keys but not the delays (a libratbag limit).
+
 ## Resource usage (measured)
 | | RAM | CPU |
 |---|---|---|
 | Service, idle | ~9 MB (6 MB PSS) | 0% |
 | Service, 1000 Hz mouse moving continuously | ~7 MB | ~2.6% of one core |
-| Window open | ~26 MB (14 MB PSS) | 0% when idle |
+| Window open, Mappings or Macros page | ~26 MB (15 MB PSS) | ~0.03% |
+| Window open, Device page (checks the mouse every 1.5 s) | ~27 MB (15 MB PSS) | ~0.1% |
 
 Event forwarding latency: median ~0.01-0.02 ms.
 
 ## Notes
 - Mouse names are the evdev ones; several devices with the same name share a profile.
-- If input-remapper has an active preset on the same mouse, QuickMap cannot grab it (EBUSY).
+- If another program has grabbed the same mouse exclusively, QuickMap cannot grab it (EBUSY).
 
 ## Tests
 ```sh
@@ -115,5 +149,13 @@ configuration. It checks forwarding, mappings, macros, the wheel, commands, late
 reloading without re-grabbing the mouse, cursor delay during a reload and "Release stuck
 keys". Emitted keys are F21-F24 (harmless) and the modifiers.
 
+The `--ignored` tests also read the mice from ratbagd (read only). The test that writes to
+the mouse memory and restores it runs only when asked for:
+```sh
+QM_RATBAG_WRITE=1 cargo test --release -- --ignored ratbag_write
+```
+
 Environment variables used by the tests: `QM_VIRTUAL_NAME` (virtual device name),
-`QM_KEEP_ENABLED=1` (do not turn remapping off at startup).
+`QM_KEEP_ENABLED=1` (do not turn remapping off at startup), `QM_PAGE` / `QM_TAB` (open the
+window on a page and tab, e.g. `QM_PAGE=2 QM_TAB=1 quickmap --gui` for the Device page,
+Buttons tab).

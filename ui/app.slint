@@ -36,6 +36,42 @@ export struct StepRow {
     delay: int,
 }
 
+// one DPI level of the mouse
+export struct DpiRow {
+    x: int,
+    y: int,
+    separate: bool,
+    can-disable: bool,
+    enabled: bool,
+    active: bool,
+    default: bool,
+}
+
+// one button as stored in the mouse
+export struct ObButtonRow {
+    label: string,
+    // action types this button accepts, and the current one (index into kinds)
+    kinds: [string],
+    kind: int,
+    // 0 disabled, 1 button, 2 special, 3 key, 4 macro, 5 unknown
+    type: int,
+    target: int,
+    text: string,
+}
+
+export struct LedRow {
+    label: string,
+    modes: [string],
+    mode: int,
+    // the mode uses a color / a duration / a brightness
+    has-color: bool,
+    has-duration: bool,
+    color: color,
+    hex: string,
+    duration: int,
+    brightness: int,
+}
+
 export global App {
     in-out property <int> page: 0;
     // profiles
@@ -101,6 +137,66 @@ export global App {
     callback move-step(int, int);
     callback delete-step(int);
     callback clear-steps();
+
+    // onboard settings (ratbagd)
+    // 0 loading, 1 ratbagd not available, 2 no supported mouse, 3 ready
+    in property <int> dev-state: 0;
+    in property <string> dev-message;
+    in property <[string]> mice;
+    in property <int> mouse: -1;
+    in property <string> mouse-info;
+    in property <[string]> ob-profiles;
+    in property <int> ob-profile: 0;
+    in property <string> ob-profile-name;
+    in property <bool> ob-profile-renamable;
+    in property <bool> ob-profile-active;
+    in property <bool> ob-profile-enabled;
+    in property <[string]> report-rates;
+    in property <int> report-rate: -1;
+    in property <[string]> debounces;
+    in property <int> debounce: -1;
+    // -1 not supported
+    in property <int> angle-snapping: -1;
+    in property <[DpiRow]> dpi-rows;
+    in property <bool> dpi-has-default;
+    in property <bool> dpi-separate;
+    in property <bool> dpi-can-disable;
+    in property <[ObButtonRow]> ob-buttons;
+    in property <[string]> button-targets;
+    in property <[string]> specials;
+    in property <[LedRow]> leds;
+    in property <[string]> presets;
+    in-out property <string> preset-name;
+    in-out property <int> dev-tab: 0;
+    in property <bool> dev-busy;
+    in property <string> dev-error;
+    in property <string> dev-note;
+
+    callback select-mouse(int);
+    callback reload-mouse();
+    callback select-ob-profile(int);
+    callback rename-ob-profile(string);
+    callback activate-ob-profile();
+    callback enable-ob-profile(bool);
+    callback set-report-rate(int);
+    callback set-debounce(int);
+    callback set-angle-snapping(bool);
+    callback dpi-step(int, int, int);
+    callback dpi-set(int, int, int);
+    callback dpi-enable(int, bool);
+    callback dpi-active(int);
+    callback dpi-default(int);
+    callback ob-set-kind(int, int);
+    callback ob-set-target(int, int);
+    callback ob-capture(int);
+    callback ob-from-macro(int, int);
+    callback led-mode(int, int);
+    callback led-hex(int, string);
+    callback led-duration(int, int);
+    callback led-brightness(int, int);
+    callback preset-save();
+    callback preset-load(int);
+    callback preset-delete(int);
 }
 
 // ------------------------------------------------------------------ components
@@ -279,6 +375,7 @@ component QNumber inherits Rectangle {
     in property <int> value;
     in property <int> step: 10;
     in property <int> maximum: 60000;
+    in property <string> unit: "ms";
     callback edited(int);
     width: 104px;
     height: 28px;
@@ -324,7 +421,7 @@ component QNumber inherits Rectangle {
             }
         }
         Text {
-            text: "ms";
+            text: root.unit;
             color: Theme.fg-dim;
             vertical-alignment: center;
         }
@@ -1081,6 +1178,860 @@ component MacrosPage inherits HorizontalLayout {
     }
 }
 
+// ------------------------------------------------------------------ device page (onboard settings)
+
+// DPI value: wheel or arrows step through the values the mouse allows,
+// a typed value is snapped to the closest one when confirmed.
+component DpiField inherits Rectangle {
+    in property <int> value;
+    in property <bool> enabled: true;
+    callback step(int);
+    callback typed(int);
+    width: 116px;
+    height: 28px;
+    border-radius: Theme.radius;
+    background: Theme.view;
+    opacity: enabled ? 1 : 0.5;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : wheel.has-hover ? Theme.hover.with-alpha(0.6) : Theme.border;
+    function commit() {
+        if (ti.text.is-float()) {
+            root.typed(ti.text.to-float().round());
+        }
+        ti.text = root.value;
+    }
+    changed value => {
+        ti.text = root.value;
+    }
+    init => {
+        ti.text = root.value;
+    }
+    wheel := TouchArea {
+        enabled: root.enabled;
+        scroll-event(e) => {
+            if (e.delta-y > 0) {
+                root.step(1);
+            } else if (e.delta-y < 0) {
+                root.step(-1);
+            }
+            accept
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 2px;
+        spacing: 3px;
+        ti := TextInput {
+            enabled: root.enabled;
+            color: Theme.fg;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            input-type: number;
+            single-line: true;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.accent-fg;
+            accepted => {
+                root.commit();
+            }
+            changed has-focus => {
+                if (!self.has-focus) {
+                    root.commit();
+                }
+            }
+        }
+        Text {
+            text: "dpi";
+            color: Theme.fg-dim;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            width: 16px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            for d in [1, -1]: Rectangle {
+                border-radius: 3px;
+                background: a.has-hover ? Theme.soft : transparent;
+                Icon {
+                    width: 10px;
+                    height: 10px;
+                    source: d > 0 ? @image-url("icons/up.svg") : @image-url("icons/down.svg");
+                    colorize: Theme.fg-dim;
+                }
+                a := TouchArea {
+                    enabled: root.enabled;
+                    clicked => {
+                        root.step(d);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component RadioDot inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    opacity: enabled ? 1 : 0.4;
+    background: Theme.view;
+    border-width: checked ? 5px : 1px;
+    border-color: checked ? Theme.accent : ta.has-hover ? Theme.hover : Theme.fg.with-alpha(0.35);
+    animate border-width { duration: 90ms; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SectionHeader inherits Rectangle {
+    in property <string> text;
+    height: 34px;
+    background: Theme.soft;
+    Text {
+        x: 12px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.fg;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component Separator inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+component SettingLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    height: 46px;
+    padding-left: 12px;
+    padding-right: 12px;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: root.label;
+            color: Theme.fg;
+        }
+        if root.hint != "": Dim {
+            text: root.hint;
+            font-size: Theme.font-size * 0.9;
+        }
+    }
+    @children
+}
+
+component DpiLine inherits Rectangle {
+    in property <DpiRow> item;
+    in property <int> index;
+    height: 44px;
+    background: item.active ? Theme.accent.with-alpha(0.08) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+        Text {
+            width: 70px;
+            text: "Level " + (root.index + 1);
+            color: root.item.enabled ? Theme.fg : Theme.fg-dim;
+            font-weight: root.item.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            DpiField {
+                value: root.item.x;
+                enabled: root.item.enabled;
+                step(d) => {
+                    App.dpi-step(root.index, 0, d);
+                }
+                typed(v) => {
+                    App.dpi-set(root.index, 0, v);
+                }
+            }
+        }
+        if App.dpi-separate: VerticalLayout {
+            alignment: center;
+            DpiField {
+                value: root.item.y;
+                enabled: root.item.enabled && root.item.separate;
+                step(d) => {
+                    App.dpi-step(root.index, 1, d);
+                }
+                typed(v) => {
+                    App.dpi-set(root.index, 1, v);
+                }
+            }
+        }
+        // relative size, so the levels can be compared at a glance
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.soft;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * min(1, root.item.x / 6400);
+                    border-radius: 3px;
+                    background: root.item.enabled ? Theme.accent.with-alpha(0.7) : Theme.fg-dim.with-alpha(0.4);
+                    animate width { duration: 120ms; }
+                }
+            }
+        }
+        if App.dpi-can-disable: HorizontalLayout {
+            width: 70px;
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                QSwitch {
+                    checked: root.item.enabled;
+                    toggled(v) => {
+                        App.dpi-enable(root.index, v);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            width: 60px;
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                RadioDot {
+                    checked: root.item.active;
+                    enabled: root.item.enabled;
+                    clicked => {
+                        App.dpi-active(root.index);
+                    }
+                }
+            }
+        }
+        if App.dpi-has-default: HorizontalLayout {
+            width: 60px;
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                RadioDot {
+                    checked: root.item.default;
+                    enabled: root.item.enabled;
+                    clicked => {
+                        App.dpi-default(root.index);
+                    }
+                }
+            }
+        }
+    }
+    Separator {
+        y: parent.height - 1px;
+    }
+}
+
+component SensorTab inherits VerticalLayout {
+    spacing: 14px;
+    Card {
+        height: inner.preferred-height;
+        inner := VerticalLayout {
+            SectionHeader {
+                text: "Sensor";
+            }
+            SettingLine {
+                label: "Polling rate";
+                hint: "How many times per second the mouse reports its position.";
+                VerticalLayout {
+                    alignment: center;
+                    QCombo {
+                        width: 150px;
+                        model: App.report-rates;
+                        current-index: App.report-rate;
+                        placeholder: "Not supported";
+                        selected(i) => {
+                            App.set-report-rate(i);
+                        }
+                    }
+                }
+            }
+            if App.debounces.length > 0: Separator { }
+            if App.debounces.length > 0: SettingLine {
+                label: "Debounce time";
+                hint: "Ignores repeated clicks within this time (fixes double clicks).";
+                VerticalLayout {
+                    alignment: center;
+                    QCombo {
+                        width: 150px;
+                        model: App.debounces;
+                        current-index: App.debounce;
+                        selected(i) => {
+                            App.set-debounce(i);
+                        }
+                    }
+                }
+            }
+            if App.angle-snapping >= 0: Separator { }
+            if App.angle-snapping >= 0: SettingLine {
+                label: "Angle snapping";
+                hint: "Straightens almost horizontal or vertical movements.";
+                QSwitch {
+                    checked: App.angle-snapping == 1;
+                    toggled(v) => {
+                        App.set-angle-snapping(v);
+                    }
+                }
+            }
+        }
+    }
+    Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            Rectangle {
+                height: 34px;
+                background: Theme.soft;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 14px;
+                    Text {
+                        width: 70px;
+                        text: "DPI levels";
+                        color: Theme.fg;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Dim {
+                        width: 116px;
+                        text: App.dpi-separate ? "X" : "Value";
+                    }
+                    if App.dpi-separate: Dim {
+                        width: 116px;
+                        text: "Y";
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    if App.dpi-can-disable: Dim {
+                        width: 70px;
+                        text: "Enabled";
+                        horizontal-alignment: center;
+                    }
+                    Dim {
+                        width: 60px;
+                        text: "Active";
+                        horizontal-alignment: center;
+                    }
+                    if App.dpi-has-default: Dim {
+                        width: 60px;
+                        text: "Default";
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for r[i] in App.dpi-rows: DpiLine {
+                    item: r;
+                    index: i;
+                }
+            }
+        }
+    }
+    Dim {
+        text: "The DPI button on the mouse cycles through the enabled levels, in order. “Default” is the level used when the mouse turns on.";
+        wrap: word-wrap;
+        font-size: Theme.font-size * 0.92;
+    }
+}
+
+component ObButtonLine inherits Rectangle {
+    in property <ObButtonRow> item;
+    in property <int> index;
+    height: 50px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 200px;
+                height: 30px;
+                border-radius: Theme.radius;
+                background: Theme.soft;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    spacing: 7px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: @image-url("icons/mouse.svg");
+                        }
+                    }
+                    Text {
+                        text: root.item.label;
+                        color: Theme.fg;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("icons/arrow.svg");
+                colorize: Theme.fg-dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            QCombo {
+                width: 140px;
+                model: root.item.kinds;
+                current-index: root.item.kind;
+                placeholder: "Unknown";
+                selected(k) => {
+                    App.ob-set-kind(root.index, k);
+                }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            if root.item.type == 1: QCombo {
+                horizontal-stretch: 1;
+                model: App.button-targets;
+                current-index: root.item.target;
+                selected(t) => {
+                    App.ob-set-target(root.index, t);
+                }
+            }
+            if root.item.type == 2: QCombo {
+                horizontal-stretch: 1;
+                model: App.specials;
+                current-index: root.item.target;
+                placeholder: root.item.text;
+                selected(t) => {
+                    App.ob-set-target(root.index, t);
+                }
+            }
+            if root.item.type == 3 || root.item.type == 4: KeyChip {
+                horizontal-stretch: 1;
+                text: root.item.text;
+                empty: root.item.type == 3 ? "Click and press a key…" : "Click and press the keys…";
+                clicked => {
+                    App.ob-capture(root.index);
+                }
+            }
+            if root.item.type == 4: QCombo {
+                width: 140px;
+                placeholder: "From macro…";
+                model: App.macro-names;
+                selected(m) => {
+                    App.ob-from-macro(root.index, m);
+                }
+            }
+            if root.item.type == 0: Dim {
+                horizontal-stretch: 1;
+                text: "The button does nothing";
+            }
+            if root.item.type == 5: Dim {
+                horizontal-stretch: 1;
+                text: "Set by other software: not readable";
+            }
+        }
+    }
+    Separator {
+        y: parent.height - 1px;
+    }
+}
+
+component ButtonsTab inherits VerticalLayout {
+    spacing: 10px;
+    Card {
+        vertical-stretch: 1;
+        ListView {
+            for b[i] in App.ob-buttons: ObButtonLine {
+                item: b;
+                index: i;
+            }
+        }
+    }
+    Dim {
+        text: "These mappings are stored in the mouse and work on any computer, even without QuickMap. The Mappings page works on top of them. Macros stored in the mouse keep the order of the keys, not the delays.";
+        wrap: word-wrap;
+        font-size: Theme.font-size * 0.92;
+    }
+}
+
+component LedLine inherits Rectangle {
+    in property <LedRow> item;
+    in property <int> index;
+    property <[color]> swatches: [#ff0000, #ff8000, #ffff00, #00ff00, #00ffff, #0060ff, #a000ff, #ff00c0, #ffffff];
+    property <[string]> swatch-hex: ["ff0000", "ff8000", "ffff00", "00ff00", "00ffff", "0060ff", "a000ff", "ff00c0", "ffffff"];
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: root.item.label;
+                color: Theme.fg;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            QCombo {
+                width: 160px;
+                model: root.item.modes;
+                current-index: root.item.mode;
+                selected(m) => {
+                    App.led-mode(root.index, m);
+                }
+            }
+        }
+        if root.item.has-color: HorizontalLayout {
+            spacing: 6px;
+            Dim {
+                width: 90px;
+                text: "Color";
+            }
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: Theme.radius;
+                background: root.item.color;
+                border-width: 1px;
+                border-color: Theme.border;
+            }
+            QField {
+                width: 90px;
+                text: root.item.hex;
+                placeholder: "rrggbb";
+                accepted(t) => {
+                    App.led-hex(root.index, t);
+                }
+            }
+            for c[i] in root.swatches: Rectangle {
+                width: 22px;
+                height: 22px;
+                y: 4px;
+                border-radius: 11px;
+                background: c;
+                border-width: sw.has-hover ? 2px : 1px;
+                border-color: sw.has-hover ? Theme.accent : Theme.border;
+                sw := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        App.led-hex(root.index, root.swatch-hex[i]);
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+        if root.item.has-duration: HorizontalLayout {
+            spacing: 6px;
+            Dim {
+                width: 90px;
+                text: "Duration";
+            }
+            QNumber {
+                value: root.item.duration;
+                step: 100;
+                maximum: 10000;
+                edited(v) => {
+                    App.led-duration(root.index, v);
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+        if root.item.mode > 0: HorizontalLayout {
+            spacing: 6px;
+            Dim {
+                width: 90px;
+                text: "Brightness";
+            }
+            QNumber {
+                value: root.item.brightness;
+                step: 16;
+                maximum: 255;
+                unit: "/255";
+                edited(v) => {
+                    App.led-brightness(root.index, v);
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+    }
+    Separator {
+        y: parent.height - 1px;
+    }
+}
+
+component LightingTab inherits VerticalLayout {
+    Card {
+        vertical-stretch: 1;
+        ListView {
+            for l[i] in App.leds: LedLine {
+                item: l;
+                index: i;
+            }
+        }
+    }
+}
+
+component PresetsTab inherits VerticalLayout {
+    spacing: 12px;
+    Dim {
+        text: "A preset is a copy of this onboard profile (DPI, polling rate, buttons, lighting) saved on this computer. Loading one changes the window: press Apply to write it to the mouse.";
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        QField {
+            horizontal-stretch: 1;
+            text: App.preset-name;
+            placeholder: "Preset name";
+            edited(t) => {
+                App.preset-name = t;
+            }
+            accepted(t) => {
+                App.preset-name = t;
+                App.preset-save();
+            }
+        }
+        QButton {
+            icon: @image-url("icons/save.svg");
+            text: "Save current settings";
+            enabled: App.preset-name != "";
+            clicked => {
+                App.preset-save();
+            }
+        }
+    }
+    Card {
+        vertical-stretch: 1;
+        if App.presets.length == 0: Dim {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            text: "No presets for this mouse yet.";
+        }
+        ListView {
+            for p[i] in App.presets: Rectangle {
+                height: 46px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Text {
+                        text: p;
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        QButton {
+                            icon: @image-url("icons/download.svg");
+                            text: "Load";
+                            clicked => {
+                                App.preset-load(i);
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ConfirmButton {
+                            icon: @image-url("icons/trash.svg");
+                            label: "";
+                            confirm-label: "Delete";
+                            confirmed => {
+                                App.preset-delete(i);
+                            }
+                        }
+                    }
+                }
+                Separator {
+                    y: parent.height - 1px;
+                }
+            }
+        }
+    }
+}
+
+component DevicePage inherits VerticalLayout {
+    padding: 22px;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Title {
+                text: "Device";
+            }
+            Dim {
+                text: App.mouse-info;
+                font-size: Theme.font-size * 0.9;
+                overflow: elide;
+            }
+        }
+        if App.mice.length > 0: VerticalLayout {
+            alignment: center;
+            QCombo {
+                width: 200px;
+                model: App.mice;
+                current-index: App.mouse;
+                selected(i) => {
+                    App.select-mouse(i);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            QButton {
+                flat: true;
+                icon: @image-url("icons/refresh.svg");
+                text: "Reload";
+                tip: "Reread the settings from the mouse";
+                enabled: !App.dev-busy;
+                clicked => {
+                    App.reload-mouse();
+                }
+            }
+        }
+    }
+    if App.dev-state != 3: EmptyState {
+        vertical-stretch: 1;
+        icon: @image-url("icons/gauge.svg");
+        title: App.dev-state == 0 ? "Reading the mouse…" : App.dev-state == 1 ? "ratbagd is not available" : "No supported mouse";
+        body: App.dev-message;
+    }
+    if App.dev-state == 3 && App.ob-profiles.length > 1: HorizontalLayout {
+        spacing: 10px;
+        Dim {
+            text: "Onboard profile";
+        }
+        QCombo {
+            width: 200px;
+            model: App.ob-profiles;
+            current-index: App.ob-profile;
+            selected(i) => {
+                App.select-ob-profile(i);
+            }
+        }
+        if App.ob-profile-renamable: QField {
+            width: 170px;
+            text: App.ob-profile-name;
+            placeholder: "Profile name";
+            edited(t) => {
+                App.rename-ob-profile(t);
+            }
+        }
+        QSwitch {
+            text: "Enabled";
+            checked: App.ob-profile-enabled;
+            toggled(v) => {
+                App.enable-ob-profile(v);
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        QButton {
+            checked: App.ob-profile-active;
+            enabled: !App.ob-profile-active && App.ob-profile-enabled;
+            text: App.ob-profile-active ? "Active profile" : "Make active";
+            clicked => {
+                App.activate-ob-profile();
+            }
+        }
+    }
+    if App.dev-state == 3: HorizontalLayout {
+        spacing: 6px;
+        QButton {
+            flat: App.dev-tab != 0;
+            checked: App.dev-tab == 0;
+            text: "Sensor & DPI";
+            clicked => {
+                App.dev-tab = 0;
+            }
+        }
+        if App.ob-buttons.length > 0: QButton {
+            flat: App.dev-tab != 1;
+            checked: App.dev-tab == 1;
+            text: "Buttons";
+            clicked => {
+                App.dev-tab = 1;
+            }
+        }
+        if App.leds.length > 0: QButton {
+            flat: App.dev-tab != 2;
+            checked: App.dev-tab == 2;
+            text: "Lighting";
+            clicked => {
+                App.dev-tab = 2;
+            }
+        }
+        QButton {
+            flat: App.dev-tab != 3;
+            checked: App.dev-tab == 3;
+            text: "Presets";
+            clicked => {
+                App.dev-tab = 3;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+    if App.dev-state == 3 && App.dev-tab == 0: SensorTab {
+        vertical-stretch: 1;
+    }
+    if App.dev-state == 3 && App.dev-tab == 1: ButtonsTab {
+        vertical-stretch: 1;
+    }
+    if App.dev-state == 3 && App.dev-tab == 2: LightingTab {
+        vertical-stretch: 1;
+    }
+    if App.dev-state == 3 && App.dev-tab == 3: PresetsTab {
+        vertical-stretch: 1;
+    }
+    if App.dev-busy || App.dev-error != "" || App.dev-note != "": Rectangle {
+        height: 34px;
+        border-radius: Theme.radius;
+        background: App.dev-error != "" ? Theme.negative.with-alpha(0.14) : Theme.accent.with-alpha(0.12);
+        Text {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: App.dev-error != "" ? App.dev-error : App.dev-busy ? "Writing to the mouse…" : App.dev-note;
+            color: Theme.fg;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 // ------------------------------------------------------------------ window
 
 export component AppWindow inherits Window {
@@ -1162,6 +2113,14 @@ export component AppWindow inherits Window {
                         App.page = 1;
                     }
                 }
+                NavItem {
+                    text: "Device";
+                    icon: @image-url("icons/gauge.svg");
+                    selected: App.page == 2;
+                    clicked => {
+                        App.page = 2;
+                    }
+                }
                 Rectangle {
                     vertical-stretch: 1;
                 }
@@ -1232,6 +2191,10 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
             }
+            if App.page == 2: DevicePage {
+                width: parent.width;
+                height: parent.height;
+            }
         }
     }
 
@@ -1260,7 +2223,7 @@ export component AppWindow inherits Window {
                     horizontal-alignment: center;
                 }
                 Dim {
-                    text: "If you don't save, the service keeps using the previous configuration.";
+                    text: "If you don't save, the service and the mouse keep the previous settings.";
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }

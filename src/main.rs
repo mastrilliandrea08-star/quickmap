@@ -7,6 +7,8 @@ mod tray;
 mod gui;
 mod theme;
 mod capture;
+mod ratbag;
+mod hidpp;
 
 use ksni::blocking::TrayMethods;
 use std::sync::{Arc, Mutex};

@@ -7,7 +7,7 @@ time.sleep(1.5)  # il servizio lo vede via inotify e lo prende
 qm = None
 for p in list_devices():
     d = InputDevice(p)
-    if d.name == 'QuickMap': qm = d
+    if d.name == 'QuickMap Test': qm = d
 assert qm, 'dispositivo virtuale QuickMap non trovato'
 got = []
 def rd():
@@ -50,3 +50,11 @@ json.dump(cfg, open(cfgp, "w"))
 cmd("reload"); time.sleep(0.3)
 phase('dopo reload, laterale -> F22', lambda: (send(e.EV_KEY, e.BTN_SIDE, 1), send(e.EV_KEY, e.BTN_SIDE, 0)))
 phase('sblocca tasti', lambda: cmd("unstick"), 0.3)
+# blocco durante il ricaricamento: movimento inviato subito dopo "reload"
+worst = 0
+for i in range(5):
+    got.clear(); cmd("reload"); t0 = time.time(); send(e.EV_REL, e.REL_X, 1)
+    while not got and time.time() - t0 < 1: time.sleep(0.0001)
+    worst = max(worst, (got[0][0] - t0) * 1000 if got else 1000)
+    time.sleep(0.1)
+print(f'ritardo del cursore durante reload: max {worst:.1f} ms')

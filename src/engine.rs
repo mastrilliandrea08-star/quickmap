@@ -18,6 +18,17 @@ use std::time::Duration;
 
 pub const VIRTUAL_NAME: &str = "QuickMap";
 
+/// Nome del dispositivo virtuale; i test ne usano uno diverso (QM_VIRTUAL_NAME)
+/// per non confondersi con il servizio vero se è in esecuzione.
+fn virtual_name() -> String {
+    std::env::var("QM_VIRTUAL_NAME").unwrap_or_else(|_| VIRTUAL_NAME.into())
+}
+
+/// Dispositivi virtuali di QuickMap (anche quelli dei test): mai rimappati né catturati.
+pub fn is_own_virtual(name: Option<&str>) -> bool {
+    name.is_some_and(|n| n.starts_with(VIRTUAL_NAME))
+}
+
 const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
@@ -96,7 +107,7 @@ fn create_virtual() -> std::io::Result<VirtualDevice> {
         rel.insert(RelativeAxisCode(c));
     }
     VirtualDevice::builder()?
-        .name(VIRTUAL_NAME)
+        .name(&virtual_name())
         .input_id(InputId::new(BusType::BUS_VIRTUAL, 0x1d6b, 0x0514, 1))
         .with_keys(&keys)?
         .with_relative_axes(&rel)?
@@ -112,7 +123,7 @@ pub fn set_nonblocking(fd: RawFd) -> std::io::Result<()> {
 }
 
 pub fn is_mouse(d: &RawDevice) -> bool {
-    if d.name() == Some(VIRTUAL_NAME) {
+    if is_own_virtual(d.name()) {
         return false;
     }
     let rel_ok = d
@@ -430,6 +441,10 @@ fn compile(cfg: &Config, name: &str) -> Vec<(u16, Act)> {
 struct Engine {
     cfg: Config,
     devs: Vec<Dev>,
+    /// Dispositivi già esaminati: Some(nome) se è un mouse, None altrimenti.
+    /// Aprire un nodo evdev costa 4-16 ms: senza questa cache ogni ricarica
+    /// della config riaprirebbe tutto e bloccherebbe il cursore per ~200 ms.
+    known: std::collections::HashMap<PathBuf, Option<String>>,
     paused: bool,
     out: Out,
 }
@@ -473,15 +488,27 @@ impl Engine {
         if self.paused || !self.cfg.enabled || self.devs.iter().any(|d| d.path == path) {
             return;
         }
-        let Ok(mut dev) = RawDevice::open(path) else { return };
-        if !is_mouse(&dev) {
-            return;
-        }
-        let name = dev.name().unwrap_or("").to_string();
+        let name = match self.known.get(path) {
+            Some(None) => return, // non è un mouse
+            Some(Some(n)) => n.clone(),
+            None => {
+                let Ok(d) = RawDevice::open(path) else { return };
+                let n = is_mouse(&d).then(|| d.name().unwrap_or("").to_string());
+                self.known.insert(path.to_path_buf(), n.clone());
+                match n {
+                    Some(n) => n,
+                    None => return,
+                }
+            }
+        };
         let map = compile(&self.cfg, &name);
         if map.is_empty() {
             return;
         }
+        let Ok(mut dev) = RawDevice::open(path) else {
+            self.known.remove(path);
+            return;
+        };
         if set_nonblocking(dev.as_raw_fd()).is_err() {
             return;
         }
@@ -512,13 +539,13 @@ fn pollfd(fd: RawFd) -> libc::pollfd {
 /// Ciclo principale del motore (blocca il thread chiamante).
 pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
     let out: Out = Arc::new(Mutex::new(create_virtual()?));
-    let mut eng = Engine { cfg: Config::default(), devs: Vec::new(), paused: false, out };
+    let mut eng = Engine { cfg: Config::default(), devs: Vec::new(), known: Default::default(), paused: false, out };
     install_signal_handlers(handle.wake.as_raw_fd());
     eng.rebuild();
 
     let mut ino = inotify::Inotify::init()?;
     ino.watches()
-        .add("/dev/input", inotify::WatchMask::CREATE | inotify::WatchMask::ATTRIB)?;
+        .add("/dev/input", inotify::WatchMask::CREATE | inotify::WatchMask::ATTRIB | inotify::WatchMask::DELETE)?;
     let mut buf = [0u8; 4096];
     let mut fds: Vec<libc::pollfd> = Vec::new();
 
@@ -556,7 +583,12 @@ pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
                 for e in events {
                     if let Some(n) = e.name.and_then(|n| n.to_str()) {
                         if n.starts_with("event") {
-                            new_paths.push(Path::new("/dev/input").join(n));
+                            let p = Path::new("/dev/input").join(n);
+                            // nodo nuovo, cambiato o rimosso: va riesaminato
+                            eng.known.remove(&p);
+                            if !e.mask.contains(inotify::EventMask::DELETE) {
+                                new_paths.push(p);
+                            }
                         }
                     }
                 }

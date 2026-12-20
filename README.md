@@ -34,7 +34,8 @@ Serve l'utente nel gruppo `input` (per `/dev/input/event*` e `/dev/uinput`).
   (latenza misurata ~0,01 ms). Le macro girano in thread a parte. I mouse collegati
   a caldo vengono riconosciuti via inotify.
 - **Finestra** (`quickmap --gui`, ~25 MB, renderer software Slint): processo separato
-  aperto solo quando serve. Salva in `~/.config/quickmap/config.json` e avvisa il servizio
+  aperto solo quando serve. Le modifiche restano nella finestra finché non si preme **Salva**;
+  allora scrive `~/.config/quickmap/config.json` e avvisa il servizio
   tramite il socket `$XDG_RUNTIME_DIR/quickmap.sock`.
 - Mentre si sceglie il tasto da rimappare il servizio rilascia il mouse; il tasto
   sinistro è escluso dalla cattura (serve per cliccare "Annulla").

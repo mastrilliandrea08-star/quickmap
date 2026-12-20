@@ -1,7 +1,7 @@
 //! Lettura diretta da evdev per la finestra: impara un tasto del mouse,
 //! registra combinazioni o macro intere dalla tastiera (senza grab).
 
-use crate::engine::{event_paths, is_mouse, set_nonblocking, VIRTUAL_NAME};
+use crate::engine::{event_paths, is_mouse, is_own_virtual, set_nonblocking};
 use crate::keys;
 use evdev::raw_stream::RawDevice;
 use std::os::fd::AsRawFd;
@@ -105,7 +105,7 @@ pub fn chords(continuous: bool, cb: impl Fn(CapEvent) + Send + 'static) -> Captu
     let devices: Vec<RawDevice> = event_paths()
         .into_iter()
         .filter_map(|p| RawDevice::open(p).ok())
-        .filter(|d| d.name() != Some(VIRTUAL_NAME) && d.supported_keys().is_some_and(|k| k.iter().any(|c| is_keyboard_code(c.0))))
+        .filter(|d| !is_own_virtual(d.name()) && d.supported_keys().is_some_and(|k| k.iter().any(|c| is_keyboard_code(c.0))))
         .collect();
     let mut held: Vec<u16> = Vec::new();
     let mut chord: Vec<u16> = Vec::new();

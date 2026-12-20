@@ -18,7 +18,7 @@ cat > "$QM_TEST_DIR/cfg/quickmap/config.json" <<JSON
  "macros": [{"id":1,"name":"M","repeat":false,"steps":[
    {"keys":[192],"hold":40,"delay":30},{"keys":[42,191],"hold":20,"delay":0}]}]}
 JSON
-XDG_CONFIG_HOME=$QM_TEST_DIR/cfg XDG_RUNTIME_DIR=$QM_TEST_DIR/run DBUS_SESSION_BUS_ADDRESS=disabled: "$BIN" --tray 2>"$QM_TEST_DIR/log" &
+QM_VIRTUAL_NAME="QuickMap Test" XDG_CONFIG_HOME=$QM_TEST_DIR/cfg XDG_RUNTIME_DIR=$QM_TEST_DIR/run DBUS_SESSION_BUS_ADDRESS=disabled: "$BIN" --tray 2>"$QM_TEST_DIR/log" &
 PID=$!
 sleep 0.8
 python3 tests/engine_test.py || true

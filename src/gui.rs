@@ -29,7 +29,8 @@ struct State {
     target: Target,
     last_end: Option<SystemTime>,
     file_mtime: Option<SystemTime>,
-    save_timer: slint::Timer,
+    /// Modifiche non ancora salvate (il servizio non le vede finché non si preme Salva).
+    dirty: bool,
     ipc: Sender<&'static str>,
 }
 
@@ -66,19 +67,40 @@ fn sort_combo(mut k: Vec<u16>) -> Vec<u16> {
 
 // ------------------------------------------------------------------ salvataggio
 
-fn save_now() {
-    with(|s| {
-        s.save_timer.stop();
-        if config::save(&s.cfg).is_ok() {
+fn set_dirty(v: bool) {
+    with(|s| s.dirty = v);
+    win().global::<App>().set_dirty(v);
+}
+
+/// Scrive la configurazione e avvisa il servizio. Restituisce false se il salvataggio fallisce.
+fn save() -> bool {
+    let ok = with(|s| {
+        let ok = config::save(&s.cfg).is_ok();
+        if ok {
             s.file_mtime = mtime();
             let _ = s.ipc.send("reload");
         }
+        ok
     });
+    if ok {
+        set_dirty(false);
+    }
+    ok
 }
 
-/// Salva poco dopo l'ultima modifica (evita di scrivere a ogni tasto digitato).
+/// Segna una modifica: resta solo nella finestra finché non si preme Salva.
 fn save_soon() {
-    with(|s| s.save_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(300), save_now));
+    set_dirty(true);
+}
+
+/// Scarta le modifiche e ricarica la configurazione salvata.
+fn revert() {
+    with(|s| {
+        s.cfg = config::load();
+        s.file_mtime = mtime();
+    });
+    set_dirty(false);
+    refresh_all();
 }
 
 // ------------------------------------------------------------------ aggiornamento della UI
@@ -327,10 +349,37 @@ fn on_chord(ev: CapEvent) {
 fn connect(ui: &AppWindow) {
     let app = ui.global::<App>();
 
+    // l'interruttore generale agisce subito, ma salva solo sé stesso:
+    // le altre modifiche in sospeso restano da salvare
     app.on_set_enabled(|v| {
-        with(|s| s.cfg.enabled = v);
+        with(|s| {
+            s.cfg.enabled = v;
+            let mut disk = config::load();
+            disk.enabled = v;
+            if config::save(&disk).is_ok() {
+                s.file_mtime = mtime();
+                let _ = s.ipc.send("reload");
+            }
+        });
         win().global::<App>().set_enabled(v);
-        save_now();
+    });
+    app.on_save(|| {
+        save();
+    });
+    app.on_revert(revert);
+    app.on_close_cancel(|| win().global::<App>().set_confirm_close(false));
+    app.on_close_discard(|| {
+        set_dirty(false);
+        let ui = win();
+        ui.global::<App>().set_confirm_close(false);
+        let _ = ui.hide();
+    });
+    app.on_close_save(|| {
+        let ui = win();
+        ui.global::<App>().set_confirm_close(false);
+        if save() {
+            let _ = ui.hide();
+        }
     });
 
     // profili
@@ -669,7 +718,7 @@ pub fn run() {
             target: Target::None,
             last_end: None,
             file_mtime: mtime(),
-            save_timer: slint::Timer::default(),
+            dirty: false,
             ipc: tx,
         })
     });
@@ -681,7 +730,7 @@ pub fn run() {
     watcher.start(slint::TimerMode::Repeated, Duration::from_secs(1), || {
         let changed = with(|s| {
             let m = mtime();
-            if m != s.file_mtime && s.capture.is_none() && !s.save_timer.running() {
+            if m != s.file_mtime && s.capture.is_none() && !s.dirty {
                 s.file_mtime = m;
                 s.cfg = config::load();
                 true
@@ -696,17 +745,15 @@ pub fn run() {
 
     ui.window().on_close_requested(|| {
         stop_capture();
-        if with(|s| s.save_timer.running()) {
-            save_now();
+        if with(|s| s.dirty) {
+            win().global::<App>().set_confirm_close(true);
+            return slint::CloseRequestResponse::KeepWindowShown;
         }
         slint::CloseRequestResponse::HideWindow
     });
 
     ui.run().expect("errore della finestra");
     stop_capture();
-    if with(|s| s.save_timer.running()) {
-        save_now();
-    }
     // lascia al thread IPC il tempo di consegnare l'ultimo "reload"
     std::thread::sleep(Duration::from_millis(100));
 }

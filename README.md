@@ -1,6 +1,6 @@
 # QuickMap
 
-Mouse button remapping for Linux (Wayland and X11), with macros, a system tray icon and
+Mouse button remapping for Linux, with macros, a system tray icon and
 the settings stored in the mouse itself (DPI, polling rate, onboard buttons, lighting).
 Built for KDE Plasma, for mice only.
 
@@ -11,8 +11,8 @@ Built for KDE Plasma, for mice only.
 | ![Device page, DPI levels](docs/screenshots/device-dpi.png) | ![Device page, onboard buttons](docs/screenshots/device-buttons.png) |
 
 > **Tested on:** Arch Linux, KDE Plasma 6 on Wayland, with a Logitech G305 (Lightspeed
-> receiver). Other desktops and other mice supported by libratbag should work but have
-> not been tried yet: reports are welcome.
+> receiver). Other distributions, desktops and mice have not been tried yet: see
+> [Compatibility](#compatibility) for what should work, and please report problems.
 
 ## Features
 - **Mappings**: any mouse button (side buttons, middle, right, wheel up/down/left/right)
@@ -42,11 +42,69 @@ Built for KDE Plasma, for mice only.
   - Presets: save the settings of an onboard profile on this computer and load them back.
 
 ## Requirements
-- Your user must be in the `input` group (for `/dev/input/event*` and `/dev/uinput`).
-- For the Device page: `ratbagd` from libratbag (`sudo pacman -S libratbag`, then
-  `sudo systemctl enable --now ratbagd`). The rest of the app works without it.
-- Rust (rustup) to build.
-- For the tests: `python-evdev`.
+QuickMap is built from source with `./install.sh`. It needs:
+
+1. **Rust**, installed with [rustup](https://rustup.rs) (`curl https://sh.rustup.rs -sSf | sh`).
+   The Rust packaged by many distributions (Debian, Ubuntu LTS) is too old for Slint.
+2. **A C compiler, `pkg-config` and the fontconfig development files**:
+
+   | Distribution | Command |
+   |---|---|
+   | Arch, Manjaro, EndeavourOS | `sudo pacman -S --needed base-devel fontconfig` |
+   | Debian, Ubuntu, Linux Mint, Pop!_OS | `sudo apt install build-essential pkg-config libfontconfig-dev` |
+   | Fedora | `sudo dnf install gcc pkgconf-pkg-config fontconfig-devel` |
+   | openSUSE | `sudo zypper install gcc pkg-config fontconfig-devel` |
+
+3. **Access to the input devices.** QuickMap reads the mice (`/dev/input/event*`) and
+   creates a virtual mouse (`/dev/uinput`). Add your user to the `input` group, then log
+   out and back in:
+   ```sh
+   sudo usermod -aG input "$USER"
+   ```
+   On most distributions `/dev/uinput` belongs to root only, even for the `input` group.
+   Check with `ls -l /dev/uinput`: if it does not show `root input` with `crw-rw----`,
+   add this udev rule and reboot (or reload udev):
+   ```sh
+   echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' \
+     | sudo tee /etc/udev/rules.d/99-uinput.rules
+   echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+   sudo udevadm control --reload && sudo udevadm trigger
+   ```
+   Note: members of the `input` group can read every input device, keyboards included.
+   This is the same access other remapping tools need.
+4. **Optional, for the Device page**: the `ratbagd` service from libratbag. The rest of
+   the app works without it.
+
+   | Distribution | Command |
+   |---|---|
+   | Arch | `sudo pacman -S libratbag` |
+   | Debian, Ubuntu | `sudo apt install ratbagd` |
+   | Fedora | `sudo dnf install libratbag-ratbagd` |
+
+   Then start it: `sudo systemctl enable --now ratbagd`.
+5. **Optional, for the tests**: python-evdev (`python-evdev` on Arch, `python3-evdev` on
+   Debian, Ubuntu and Fedora).
+
+## Compatibility
+| | Status |
+|---|---|
+| Distribution | Should work on any recent distribution with udev (x86_64 or ARM). Only Arch has been tested. |
+| Wayland | Works (tested on KDE Plasma 6). Remapping happens below the compositor, so it works the same on every Wayland desktop. |
+| X11 | Works. The window uses Wayland when available and X11 otherwise; it was tested as an X11 window through XWayland, not yet in a full Xorg session. Remapping happens below the display server, so it is the same as on Wayland. |
+| KDE Plasma | Fully supported: native colors and font, tray icon, and the pointer settings (acceleration, speed, scrolling) are copied to the virtual mouse. |
+| GNOME | Should work. The tray icon needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) (already included in Ubuntu); without it, open QuickMap from the application menu. The window uses a light theme. |
+| Other desktops (Xfce, Cinnamon, Sway, Hyprland…) | Should work. The tray icon needs a StatusNotifierItem tray. |
+| Mice | Remapping and macros: any mouse. Device page: only mice [supported by libratbag](https://github.com/libratbag/libratbag/tree/master/data/devices) (mostly Logitech, SteelSeries, ASUS ROG, Roccat). Following the DPI button live works only on Logitech mice. |
+
+Known limitations outside KDE Plasma:
+- **Pointer feel while remapping**: on KDE the acceleration and speed of the real mouse
+  are copied to the virtual mouse automatically. Other desktops usually apply one setting
+  to every mouse, so nothing changes; if yours sets them per device, set them for the
+  "QuickMap" device too.
+- **Colors**: they are read from the Plasma theme (`~/.config/kdeglobals`). Without it the
+  window uses Breeze Light.
+- **Another program using the mouse exclusively** (for example another remapper) makes
+  QuickMap fail to grab it (EBUSY).
 
 ## Installation
 ```sh
@@ -146,7 +204,6 @@ Event forwarding latency: median ~0.01-0.02 ms.
 
 ## Notes
 - Mouse names are the evdev ones; several devices with the same name share a profile.
-- If another program has grabbed the same mouse exclusively, QuickMap cannot grab it (EBUSY).
 
 ## Tests
 ```sh

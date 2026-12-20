@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 description = "Mouse button remapping and onboard mouse settings for Linux"
 
 [dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "renderer-software"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
 evdev = "0.13"
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
 inotify = { version = "0.11", default-features = false }

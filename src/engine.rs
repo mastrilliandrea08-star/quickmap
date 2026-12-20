@@ -1,8 +1,8 @@
-//! Motore di rimappatura: un solo thread, poll() su tutti i mouse presi in carico.
+//! Remapping engine: a single thread, poll() over every grabbed mouse.
 //!
-//! Il mouse fisico viene "grabbato" (EVIOCGRAB) solo se ha un profilo attivo;
-//! gli eventi non rimappati sono inoltrati subito al dispositivo virtuale uinput
-//! "QuickMap", quelli rimappati diventano tasti, macro o comandi.
+//! A physical mouse is grabbed (EVIOCGRAB) only if it has an active profile;
+//! events that are not remapped are forwarded right away to the uinput virtual
+//! device "QuickMap", remapped ones become keys, macros or commands.
 
 use crate::config::{self, Action, Config, Macro};
 use crate::keys;
@@ -18,13 +18,13 @@ use std::time::Duration;
 
 pub const VIRTUAL_NAME: &str = "QuickMap";
 
-/// Nome del dispositivo virtuale; i test ne usano uno diverso (QM_VIRTUAL_NAME)
-/// per non confondersi con il servizio vero se è in esecuzione.
+/// Name of the virtual device; the tests use a different one (QM_VIRTUAL_NAME)
+/// so they are not confused with the real service if it is running.
 fn virtual_name() -> String {
     std::env::var("QM_VIRTUAL_NAME").unwrap_or_else(|_| VIRTUAL_NAME.into())
 }
 
-/// Dispositivi virtuali di QuickMap (anche quelli dei test): mai rimappati né catturati.
+/// QuickMap's own virtual devices (test ones included): never remapped or captured.
 pub fn is_own_virtual(name: Option<&str>) -> bool {
     name.is_some_and(|n| n.starts_with(VIRTUAL_NAME))
 }
@@ -42,14 +42,14 @@ const REL_HWHEEL_HI_RES: u16 = 12;
 
 pub enum Ctrl {
     Reload,
-    /// Preme e rilascia tutti i modificatori: sblocca KWin se uno è rimasto "premuto".
+    /// Presses and releases every modifier: unblocks KWin if one is stuck "pressed".
     Unstick,
     Pause,
     Resume,
     Quit,
 }
 
-/// Canale verso il motore; sveglia il poll() con un eventfd.
+/// Channel to the engine; wakes up poll() through an eventfd.
 #[derive(Clone)]
 pub struct EngineHandle {
     tx: Sender<Ctrl>,
@@ -64,7 +64,7 @@ impl EngineHandle {
     }
 }
 
-/// eventfd del motore e richiesta di uscita, usati dal gestore dei segnali.
+/// Engine eventfd and quit request, used by the signal handler.
 static WAKE_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 static QUIT: AtomicBool = AtomicBool::new(false);
 
@@ -77,7 +77,7 @@ extern "C" fn on_signal(_: libc::c_int) {
     }
 }
 
-/// SIGTERM/SIGINT/SIGHUP fanno uscire il motore in modo pulito (rilascia tasti e mouse).
+/// SIGTERM/SIGINT/SIGHUP make the engine exit cleanly (keys and mouse are released).
 fn install_signal_handlers(wake: RawFd) {
     WAKE_FD.store(wake, Ordering::SeqCst);
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
@@ -88,7 +88,7 @@ fn install_signal_handlers(wake: RawFd) {
 pub fn channel() -> (EngineHandle, Receiver<Ctrl>) {
     let (tx, rx) = mpsc::channel();
     let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-    assert!(fd >= 0, "eventfd fallito");
+    assert!(fd >= 0, "eventfd failed");
     let wake = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
     (EngineHandle { tx, wake }, rx)
 }
@@ -97,8 +97,8 @@ type Out = Arc<Mutex<VirtualDevice>>;
 
 fn create_virtual() -> std::io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
-    // Tastiera, tasti del mouse e tasti multimediali; niente joystick/gamepad
-    // per non far classificare il dispositivo come controller.
+    // Keyboard, mouse buttons and media keys; no joystick/gamepad codes,
+    // so the device is not classified as a game controller.
     for c in (1u16..=248).chain(0x110..=0x117).chain(0x160..=0x21f).chain(0x224..=0x2bf) {
         keys.insert(KeyCode::new(c));
     }
@@ -145,7 +145,7 @@ pub fn event_paths() -> Vec<PathBuf> {
     v
 }
 
-/// Nomi dei mouse collegati (senza duplicati).
+/// Names of the connected mice (no duplicates).
 pub fn list_mice() -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for p in event_paths() {
@@ -161,7 +161,7 @@ pub fn list_mice() -> Vec<String> {
     names
 }
 
-// ---------------------------------------------------------------- emissione
+// ---------------------------------------------------------------- output
 
 fn emit_key(out: &Out, code: u16, down: bool) {
     let mut o = out.lock().unwrap();
@@ -195,9 +195,9 @@ fn release_keys(out: &Out, keys: &[u16]) {
 
 const MODIFIERS: [u16; 8] = [29, 97, 42, 54, 56, 100, 125, 126];
 
-/// Preme tutti i modificatori e poi li rilascia: KWin aggiorna lo stato anche per
-/// quelli rimasti "premuti" da un altro dispositivo. Premendoli insieme, il tasto
-/// Meta non apre il menu delle applicazioni.
+/// Presses every modifier, then releases them: KWin updates the state even for
+/// those left "pressed" by another device. Pressing them together keeps the Meta
+/// key from opening the application launcher.
 fn unstick(out: &Out) {
     for &k in &MODIFIERS {
         emit_key(out, k, true);
@@ -214,7 +214,7 @@ fn sleep_ms(ms: u32) {
     }
 }
 
-/// Esegue una macro in un thread suo; `running` va a false quando il tasto si rilascia.
+/// Plays a macro in its own thread; `running` turns false when the button is released.
 fn play_macro(m: Arc<Macro>, running: Arc<AtomicBool>, out: Out) {
     std::thread::spawn(move || loop {
         let mut total = 0;
@@ -249,7 +249,7 @@ fn run_command(cmd: &str) {
     }
 }
 
-// ---------------------------------------------------------------- dispositivi
+// ---------------------------------------------------------------- devices
 
 enum Act {
     Keys(Vec<u16>),
@@ -262,12 +262,12 @@ struct Dev {
     path: PathBuf,
     dev: RawDevice,
     map: Vec<(u16, Act)>,
-    /// Rotella mappata: (su, giù, sinistra, destra).
+    /// Mapped wheel directions: (up, down, left, right).
     wheel: [bool; 4],
     frame: Vec<InputEvent>,
-    /// Trigger attualmente premuti (per rilasciare tutto se il dispositivo sparisce).
+    /// Triggers currently held (to release everything if the device goes away).
     pressed: Vec<u16>,
-    /// Tasti inoltrati e ancora premuti.
+    /// Forwarded keys that are still held.
     fwd_down: Vec<u16>,
     macros: Vec<(u16, Arc<AtomicBool>)>,
 }
@@ -322,7 +322,7 @@ impl Dev {
         }
     }
 
-    /// Legge ed elabora gli eventi disponibili. Restituisce false se il dispositivo è sparito.
+    /// Reads and handles the pending events. Returns false if the device is gone.
     fn process(&mut self, out: &Out) -> bool {
         let events: Vec<InputEvent> = match self.dev.fetch_events() {
             Ok(it) => it.collect(),
@@ -348,7 +348,7 @@ impl Dev {
                     }
                     if let Some(i) = self.act(code) {
                         let pressed = val == 1;
-                        // ignora rilasci senza pressione (tasto già giù al momento del grab)
+                        // ignore releases without a press (button already down when grabbed)
                         if pressed || self.pressed.contains(&code) {
                             self.trigger(i, pressed, out);
                         }
@@ -388,7 +388,7 @@ impl Dev {
         true
     }
 
-    /// Ferma le macro e rilascia i tasti delle mappature (il mouse resta preso).
+    /// Stops macros and releases mapped keys (the mouse stays grabbed).
     fn release_mapped(&mut self, out: &Out) {
         for (_, f) in self.macros.drain(..) {
             f.store(false, Ordering::Relaxed);
@@ -408,7 +408,7 @@ impl Dev {
         self.map = map;
     }
 
-    /// Rilascia tutto ciò che è rimasto premuto sul dispositivo virtuale.
+    /// Releases everything still held on the virtual device.
     fn release_all(&mut self, out: &Out) {
         self.release_mapped(out);
         for code in std::mem::take(&mut self.fwd_down) {
@@ -441,11 +441,11 @@ fn compile(cfg: &Config, name: &str) -> Vec<(u16, Act)> {
 struct Engine {
     cfg: Config,
     devs: Vec<Dev>,
-    /// Dispositivi già esaminati: Some(nome) se è un mouse, None altrimenti.
-    /// Aprire un nodo evdev costa 4-16 ms: senza questa cache ogni ricarica
-    /// della config riaprirebbe tutto e bloccherebbe il cursore per ~200 ms.
+    /// Devices already examined: Some(name) if it is a mouse, None otherwise.
+    /// Opening an evdev node costs 4-16 ms: without this cache every config reload
+    /// would reopen everything and freeze the cursor for ~200 ms.
     known: std::collections::HashMap<PathBuf, Option<String>>,
-    /// Nodo del dispositivo virtuale (es. "event31"), per copiarvi le impostazioni di KDE.
+    /// Node of the virtual device (e.g. "event31"), to copy the KDE settings onto it.
     virt_sys: Option<String>,
     paused: bool,
     out: Out,
@@ -456,7 +456,7 @@ fn sys_name(p: &Path) -> Option<String> {
 }
 
 impl Engine {
-    /// Copia accelerazione e scorrimento di KDE dal mouse fisico al dispositivo virtuale.
+    /// Copies KDE acceleration and scrolling from the physical mouse to the virtual device.
     fn sync_kde(&self, path: &Path) {
         if let (Some(from), Some(to)) = (sys_name(path), self.virt_sys.clone()) {
             crate::kde::sync_async(from, to);
@@ -469,8 +469,8 @@ impl Engine {
         }
     }
 
-    /// Ricarica la configurazione. I mouse che restano rimappati non vengono
-    /// rilasciati e ripresi: cambia solo la tabella delle mappature.
+    /// Reloads the configuration. Mice that stay remapped are not released and
+    /// grabbed again: only the mapping table changes.
     fn rebuild(&mut self) {
         self.cfg = config::load();
         if self.paused || !self.cfg.enabled {
@@ -486,7 +486,7 @@ impl Engine {
             if map.is_empty() {
                 let mut d = self.devs.remove(i);
                 d.release_all(&self.out);
-                eprintln!("quickmap: rilascio {name}");
+                eprintln!("quickmap: releasing {name}");
             } else {
                 d.set_map(map);
                 let p = d.path.clone();
@@ -504,7 +504,7 @@ impl Engine {
             return;
         }
         let name = match self.known.get(path) {
-            Some(None) => return, // non è un mouse
+            Some(None) => return, // not a mouse
             Some(Some(n)) => n.clone(),
             None => {
                 let Ok(d) = RawDevice::open(path) else { return };
@@ -528,10 +528,10 @@ impl Engine {
             return;
         }
         if let Err(e) = dev.grab() {
-            eprintln!("quickmap: impossibile prendere {name}: {e}");
+            eprintln!("quickmap: cannot grab {name}: {e}");
             return;
         }
-        eprintln!("quickmap: rimappo {name} ({})", path.display());
+        eprintln!("quickmap: remapping {name} ({})", path.display());
         let mut d = Dev {
             path: path.to_path_buf(),
             dev,
@@ -552,7 +552,7 @@ fn pollfd(fd: RawFd) -> libc::pollfd {
     libc::pollfd { fd, events: libc::POLLIN, revents: 0 }
 }
 
-/// Ciclo principale del motore (blocca il thread chiamante).
+/// Main engine loop (blocks the calling thread).
 pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
     let mut vdev = create_virtual()?;
     let virt_sys = vdev
@@ -585,7 +585,7 @@ pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
             return Err(std::io::Error::last_os_error());
         }
 
-        // eventi dei mouse prima di tutto: latenza minima
+        // mouse events first: lowest latency
         let mut gone = Vec::new();
         for (i, pfd) in fds[2..].iter().enumerate() {
             if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
@@ -596,7 +596,7 @@ pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
         }
         for i in gone.into_iter().rev() {
             let mut d = eng.devs.remove(i);
-            eprintln!("quickmap: {} scollegato", d.path.display());
+            eprintln!("quickmap: {} disconnected", d.path.display());
             d.release_all(&eng.out);
         }
 
@@ -607,7 +607,7 @@ pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
                     if let Some(n) = e.name.and_then(|n| n.to_str()) {
                         if n.starts_with("event") {
                             let p = Path::new("/dev/input").join(n);
-                            // nodo nuovo, cambiato o rimosso: va riesaminato
+                            // new, changed or removed node: examine it again
                             eng.known.remove(&p);
                             if !e.mask.contains(inotify::EventMask::DELETE) {
                                 new_paths.push(p);

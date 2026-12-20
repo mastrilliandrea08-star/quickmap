@@ -1,7 +1,7 @@
 #!/bin/sh
-# Collaudo del motore con un mouse virtuale (python-evdev). Usa una config temporanea
-# e un socket separato, quindi non tocca la configurazione reale.
-# I tasti emessi sono F21-F24 (innocui). Uso: ./tests/run_engine_test.sh
+# Engine test with a virtual mouse (python-evdev). Uses a temporary config and a
+# separate socket, so the real configuration is never touched.
+# Emitted keys are F21-F24 (harmless) and the modifiers. Usage: ./tests/run_engine_test.sh
 set -e
 cd "$(dirname "$0")/.."
 BIN=${BIN:-target/release/quickmap}
@@ -24,5 +24,5 @@ sleep 0.8
 python3 tests/engine_test.py || true
 kill $PID
 cat "$QM_TEST_DIR/log"
-echo "prese del mouse: $(grep -c rimappo "$QM_TEST_DIR/log") (deve essere 1)"
+echo "mouse grabs: $(grep -c remapping "$QM_TEST_DIR/log") (must be 1)"
 rm -rf "$QM_TEST_DIR"

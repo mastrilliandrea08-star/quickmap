@@ -1,4 +1,4 @@
-//! Socket Unix tra finestra e servizio: comandi di una riga ("reload", "pause", "resume", "show").
+//! Unix socket between window and service: one-line commands ("reload", "pause", "resume", "unstick", "show").
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -12,7 +12,7 @@ pub fn socket_path() -> PathBuf {
     dir.join("quickmap.sock")
 }
 
-/// Invia un comando al servizio; false se non è in esecuzione.
+/// Sends a command to the service; false if it is not running.
 pub fn send(cmd: &str) -> bool {
     let Ok(mut s) = UnixStream::connect(socket_path()) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
@@ -29,7 +29,7 @@ pub fn listen() -> std::io::Result<UnixListener> {
     UnixListener::bind(p)
 }
 
-/// Serve le connessioni chiamando `handle` per ogni comando.
+/// Serves connections, calling `handle` for each command.
 pub fn serve(listener: UnixListener, handle: impl Fn(&str) + Send + 'static) {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {

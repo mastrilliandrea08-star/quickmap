@@ -1,4 +1,4 @@
-//! Configurazione salvata in ~/.config/quickmap/config.json.
+//! Configuration stored in ~/.config/quickmap/config.json.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -6,7 +6,7 @@ use std::path::PathBuf;
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Config {
-    /// Interruttore generale (dal tray).
+    /// Master switch (also in the tray).
     pub enabled: bool,
     pub profiles: Vec<Profile>,
     pub macros: Vec<Macro>,
@@ -16,7 +16,7 @@ pub struct Config {
 #[serde(default)]
 pub struct Profile {
     pub name: String,
-    /// Nome evdev del mouse a cui si applica.
+    /// evdev name of the mouse it applies to.
     pub device: String,
     pub active: bool,
     pub mappings: Vec<Mapping>,
@@ -24,7 +24,7 @@ pub struct Profile {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Mapping {
-    /// Codice evdev del tasto (o pseudo-codice della rotella, vedi keys.rs).
+    /// evdev code of the button (or wheel pseudo-code, see keys.rs).
     pub trigger: u16,
     pub action: Action,
 }
@@ -32,7 +32,7 @@ pub struct Mapping {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Action {
-    /// Tasto o combinazione (anche tasti del mouse), tenuta finché il tasto è premuto.
+    /// Key or combination (mouse buttons too), held while the button is pressed.
     Keys { keys: Vec<u16> },
     Macro { id: u32 },
     Command { cmd: String },
@@ -44,18 +44,18 @@ pub enum Action {
 pub struct Macro {
     pub id: u32,
     pub name: String,
-    /// Ripete la macro finché il tasto resta premuto.
+    /// Repeats the macro while the button is held.
     pub repeat: bool,
     pub steps: Vec<Step>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Step {
-    /// Tasti premuti insieme (in ordine), rilasciati in ordine inverso.
+    /// Keys pressed together (in order), released in reverse order.
     pub keys: Vec<u16>,
-    /// Durata della pressione in ms.
+    /// How long the keys are held, in ms.
     pub hold: u32,
-    /// Attesa dopo il rilascio in ms.
+    /// Delay after release, in ms.
     pub delay: u32,
 }
 
@@ -81,7 +81,7 @@ pub fn path() -> PathBuf {
 pub fn load() -> Config {
     match std::fs::read(path()) {
         Ok(data) => serde_json::from_slice(&data).unwrap_or_else(|e| {
-            eprintln!("quickmap: config non valida ({e}), uso quella vuota");
+            eprintln!("quickmap: invalid config ({e}), using an empty one");
             Config { enabled: true, ..Default::default() }
         }),
         Err(_) => Config { enabled: true, ..Default::default() },

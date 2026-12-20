@@ -1,8 +1,8 @@
-//! Impostazioni del puntatore di KDE sul dispositivo virtuale.
+//! KDE pointer settings on the virtual device.
 //!
-//! KWin applica accelerazione, velocità e scorrimento per dispositivo: quando il mouse
-//! è preso in carico, il sistema vede solo "QuickMap", che avrebbe le impostazioni
-//! predefinite (accelerazione adattiva). Qui le copio dal mouse fisico via D-Bus.
+//! KWin applies acceleration, speed and scrolling per device: while a mouse is grabbed
+//! the system only sees "QuickMap", which would get the default settings (adaptive
+//! acceleration). Here they are copied from the physical mouse over D-Bus.
 
 use zbus::blocking::{proxy::Builder, Connection, Proxy};
 use zbus::proxy::CacheProperties;
@@ -25,8 +25,8 @@ fn device<'a>(conn: &'a Connection, sys: &str) -> zbus::Result<Proxy<'a>> {
         .build()
 }
 
-/// Copia le impostazioni da `from` a `to` (nomi dei nodi, es. "event18").
-/// Restituisce false se KWin non c'è o non conosce ancora uno dei due dispositivi.
+/// Copies the settings from `from` to `to` (node names, e.g. "event18").
+/// Returns false if KWin is not running or does not know one of the devices yet.
 pub fn copy_pointer_settings(from: &str, to: &str) -> bool {
     let Ok(conn) = Connection::session() else { return false };
     let (Ok(src), Ok(dst)) = (device(&conn, from), device(&conn, to)) else { return false };
@@ -46,8 +46,8 @@ pub fn copy_pointer_settings(from: &str, to: &str) -> bool {
     true
 }
 
-/// Come sopra, in un thread a parte e con qualche tentativo: KWin registra i
-/// dispositivi nuovi con un piccolo ritardo. Non blocca mai il motore.
+/// Same as above, in a separate thread with a few retries: KWin registers new
+/// devices with a short delay. Never blocks the engine.
 pub fn sync_async(from: String, to: String) {
     std::thread::spawn(move || {
         for _ in 0..30 {

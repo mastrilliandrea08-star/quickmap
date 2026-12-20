@@ -1,5 +1,5 @@
-//! Lettura diretta da evdev per la finestra: impara un tasto del mouse,
-//! registra combinazioni o macro intere dalla tastiera (senza grab).
+//! Direct evdev reading for the window: learns a mouse button, records
+//! key combinations or whole macros from the keyboard (without grabbing).
 
 use crate::engine::{event_paths, is_mouse, is_own_virtual, set_nonblocking};
 use crate::keys;
@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 pub enum CapEvent {
-    /// Tasti tenuti finora nella combinazione in corso.
+    /// Keys held so far in the current combination.
     Preview(Vec<u16>),
-    /// Combinazione completata (tutti i tasti rilasciati).
+    /// Combination completed (all keys released).
     Chord { keys: Vec<u16>, start: SystemTime, end: SystemTime },
 }
 
-/// Ferma la cattura quando viene eliminato.
+/// Stops capturing when dropped.
 pub struct Capture(Arc<AtomicBool>);
 
 impl Drop for Capture {
@@ -26,7 +26,7 @@ impl Drop for Capture {
 }
 
 fn is_keyboard_code(code: u16) -> bool {
-    // esclude tutti i BTN_* (mouse, joystick, touch)
+    // excludes every BTN_* (mouse, joystick, touch)
     code < 0x100 || code >= 0x160
 }
 
@@ -74,7 +74,7 @@ fn spawn(
     Capture(stop)
 }
 
-/// Aspetta il primo tasto del mouse (escluso il sinistro) o uno scatto di rotella.
+/// Waits for the first mouse button (except the left one) or a wheel notch.
 pub fn learn_mouse(device: &str, cb: impl Fn(u16) + Send + 'static) -> Capture {
     let devices: Vec<RawDevice> = event_paths()
         .into_iter()
@@ -100,7 +100,7 @@ pub fn learn_mouse(device: &str, cb: impl Fn(u16) + Send + 'static) -> Capture {
     })
 }
 
-/// Registra combinazioni dalla tastiera. Con `continuous` continua finché non viene fermata.
+/// Records combinations from the keyboard. With `continuous` it goes on until stopped.
 pub fn chords(continuous: bool, cb: impl Fn(CapEvent) + Send + 'static) -> Capture {
     let devices: Vec<RawDevice> = event_paths()
         .into_iter()
@@ -128,7 +128,7 @@ pub fn chords(continuous: bool, cb: impl Fn(CapEvent) + Send + 'static) -> Captu
             cb(CapEvent::Preview(chord.clone()));
         } else {
             if !held.contains(&code) {
-                return true; // rilascio di un tasto premuto prima della cattura
+                return true; // release of a key pressed before capturing started
             }
             held.retain(|&c| c != code);
             if held.is_empty() && !chord.is_empty() {
@@ -152,9 +152,9 @@ mod tests {
         d.emit(&[InputEvent::new(1, c, v)]).unwrap();
     }
 
-    /// Tastiera virtuale: combinazioni e registrazione continua (usa solo F21-F24).
+    /// Virtual keyboard: combinations and continuous recording (only uses F21-F24).
     #[test]
-    #[ignore = "richiede /dev/uinput"]
+    #[ignore = "needs /dev/uinput"]
     fn chords_from_virtual_keyboard() {
         let mut keys = AttributeSet::<KeyCode>::new();
         for c in [29u16, 42, 191, 192, 193, 194] {
@@ -169,7 +169,7 @@ mod tests {
             }
         });
         std::thread::sleep(Duration::from_millis(300));
-        // Shift+F24 tenuti ~80 ms, poi pausa 100 ms, poi F23 ~40 ms
+        // Shift+F24 held ~80 ms, then a 100 ms pause, then F23 ~40 ms
         key(&mut kb, 42, 1);
         key(&mut kb, 194, 1);
         std::thread::sleep(Duration::from_millis(80));
@@ -184,15 +184,15 @@ mod tests {
         drop(cap);
         assert_eq!(a.0, vec![42, 194]);
         assert_eq!(b.0, vec![193]);
-        assert!((75..=95).contains(&a.1), "durata {}", a.1);
-        assert!((35..=55).contains(&b.1), "durata {}", b.1);
+        assert!((75..=95).contains(&a.1), "duration {}", a.1);
+        assert!((35..=55).contains(&b.1), "duration {}", b.1);
         let gap = b.2.duration_since(a.2).unwrap().as_millis() - a.1;
-        assert!((95..=120).contains(&gap), "pausa {gap}");
+        assert!((95..=120).contains(&gap), "pause {gap}");
     }
 
-    /// Mouse virtuale: il primo tasto (non sinistro) viene riconosciuto.
+    /// Virtual mouse: the first (non-left) button is recognized.
     #[test]
-    #[ignore = "richiede /dev/uinput"]
+    #[ignore = "needs /dev/uinput"]
     fn learn_from_virtual_mouse() {
         let mut keys = AttributeSet::<KeyCode>::new();
         for c in [0x110u16, 0x111, 0x113] {
@@ -215,7 +215,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let _cap = learn_mouse("QMTest Learn Mouse", move |c| tx.send(c).unwrap());
         std::thread::sleep(Duration::from_millis(300));
-        key(&mut m, 0x110, 1); // sinistro: ignorato
+        key(&mut m, 0x110, 1); // left: ignored
         key(&mut m, 0x110, 0);
         key(&mut m, 0x113, 1);
         key(&mut m, 0x113, 0);

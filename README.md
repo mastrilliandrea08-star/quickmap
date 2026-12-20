@@ -1,117 +1,119 @@
 # QuickMap
 
-Rimappatura dei tasti del mouse per Linux (Wayland e X11), con macro e icona nel system tray.
-Ispirato a input-remapper, ma più semplice e solo per i mouse. Pensato per KDE Plasma.
+Mouse button remapping for Linux (Wayland and X11), with macros and a system tray icon.
+Inspired by input-remapper, but simpler and for mice only. Built for KDE Plasma.
 
-## Cosa fa
-- **Mappature**: qualunque tasto del mouse (laterali, centrale, destro, rotella su/giù/sx/dx)
-  diventa un tasto, una scorciatoia (es. Ctrl+Shift+T), un altro tasto del mouse, una macro,
-  un comando di shell, oppure viene disattivato.
-- **Profili**: uno per mouse attivo alla volta, attivabili e disattivabili dal tray.
-- **Macro**: registrazione dalla tastiera oppure inserimento manuale. Ogni passo ha tasti
-  (anche combinazioni), *durata della pressione* e *attesa dopo*. Opzione "ripeti finché il
-  tasto è premuto".
-- **Salvataggio esplicito**: le modifiche restano nella finestra finché non premi **Salva**,
-  così puoi preparare una macro con calma senza che il servizio cambi nulla a metà.
-  C'è anche il pulsante per annullare le modifiche, e chiudendo la finestra con modifiche
-  in sospeso QuickMap chiede se salvarle.
-- **Stesse impostazioni del mouse**: su KDE l'accelerazione, la velocità e lo scorrimento del
-  mouse fisico vengono copiati in automatico sul mouse rimappato (vedi sotto).
-- **Aspetto**: colori e font letti da `~/.config/kdeglobals` (tema di Plasma, chiaro o scuro).
+## Features
+- **Mappings**: any mouse button (side buttons, middle, right, wheel up/down/left/right)
+  can become a key, a shortcut (e.g. Ctrl+Shift+T), another mouse button, a macro,
+  a shell command, or be disabled.
+- **Profiles**: one active profile per mouse, switchable from the tray.
+- **Macros**: record them from the keyboard or enter them by hand. Each step has keys
+  (combinations too), a *hold time* and a *delay after*. Optional "repeat while the
+  button is held".
+- **Explicit saving**: changes stay in the window until you press **Save**, so you can
+  build a macro calmly without the service changing anything halfway. You can also
+  discard changes, and closing the window with unsaved changes asks whether to save them.
+- **Same pointer feel**: on KDE, the acceleration, speed and scrolling settings of the
+  physical mouse are copied automatically to the remapped mouse (see below).
+- **Native look**: colors and font are read from `~/.config/kdeglobals` (Plasma theme,
+  light or dark).
 
-## Requisiti
-- Utente nel gruppo `input` (per `/dev/input/event*` e `/dev/uinput`).
-- Rust (rustup) per compilare.
-- Per i test: `python-evdev`.
+## Requirements
+- Your user must be in the `input` group (for `/dev/input/event*` and `/dev/uinput`).
+- Rust (rustup) to build.
+- For the tests: `python-evdev`.
 
-## Installazione
+## Installation
 ```sh
 ./install.sh
 ```
-Compila, installa in `~/.local/bin/quickmap`, aggiunge la voce nel menu delle applicazioni
-e l'avvio automatico nel tray al login, poi (ri)avvia il servizio.
+Builds the app, installs it to `~/.local/bin/quickmap`, adds an application menu entry
+and tray autostart at login, then (re)starts the service.
 
-### Disinstallazione
+### Uninstall
 ```sh
 pkill -x quickmap
 rm ~/.local/bin/quickmap ~/.local/share/applications/quickmap.desktop \
    ~/.config/autostart/quickmap.desktop \
    ~/.local/share/icons/hicolor/scalable/apps/quickmap.svg
-rm -r ~/.config/quickmap   # solo se vuoi cancellare anche profili e macro
+rm -r ~/.config/quickmap   # only if you also want to delete profiles and macros
 ```
 
-## Uso
-| Comando | Cosa fa |
+## Usage
+| Command | What it does |
 |---|---|
-| `quickmap` | avvia il servizio (se non è già attivo) e apre la finestra |
-| `quickmap --tray` | avvia solo il servizio nel tray (usato al login) |
-| `quickmap --gui` | apre solo la finestra |
-| `quickmap --unstick` | sblocca Ctrl/Alt/Shift/Meta rimasti "premuti" |
+| `quickmap` | starts the service (if not running) and opens the window |
+| `quickmap --tray` | starts only the tray service (used at login) |
+| `quickmap --gui` | opens only the window |
+| `quickmap --unstick` | releases Ctrl/Alt/Shift/Meta keys stuck "pressed" |
 
-- **All'avvio la rimappatura è spenta**: quando il servizio parte da zero (login o primo
-  avvio) i mouse restano normali. Si accende da «Rimappatura attiva» nel tray o
-  dall'interruttore in basso a sinistra nella finestra. Se il servizio è già attivo,
-  rilanciare l'app non la spegne.
-- **Tray**: clic sull'icona apre la finestra. Menu: interruttore generale, profili,
-  «Apri QuickMap…», «Sblocca tasti», «Esci».
-- **Chiudere la finestra** non ferma il servizio: le mappature continuano a funzionare.
-- **«Esci» dal tray** chiude tutto: servizio, finestra, dispositivo virtuale; il mouse torna libero.
+- **Remapping is off at startup**: when the service starts from scratch (login or first
+  launch) your mice behave normally. Turn it on with "Remapping enabled" in the tray or
+  the switch at the bottom left of the window. If the service is already running,
+  launching the app again does not turn it off.
+- **Tray**: clicking the icon opens the window. Menu: master switch, profiles,
+  "Open QuickMap…", "Release stuck keys", "Quit".
+- **Closing the window** does not stop the service: mappings keep working.
+- **"Quit" in the tray** closes everything: service, window and virtual device; the mouse
+  is released.
 
-### Se i clic smettono di funzionare
-Se il cursore si muove ma i clic non fanno nulla (anche dal touchpad), per KDE è rimasto
-"premuto" un modificatore. Usa «Sblocca tasti» nel tray oppure `quickmap --unstick`
-(conviene assegnarlo a una scorciatoia da tastiera in Impostazioni di sistema → Scorciatoie).
-In alternativa premi e rilascia Ctrl, Shift e Alt di entrambi i lati e il tasto Meta.
+### If clicks stop working
+If the cursor moves but clicks do nothing (even on the touchpad), KDE thinks a modifier
+key is still pressed. Use "Release stuck keys" in the tray or run `quickmap --unstick`
+(worth binding to a keyboard shortcut in System Settings → Shortcuts). Alternatively,
+press and release Ctrl, Shift and Alt on both sides and the Meta key.
 
-## Come funziona
-- **Servizio** (`quickmap --tray`): un solo thread con `poll()` sui mouse. Un mouse viene
-  preso in esclusiva (EVIOCGRAB) solo se ha un profilo attivo; gli eventi non rimappati
-  vanno subito al dispositivo virtuale uinput "QuickMap". Le macro girano in thread a parte.
-  I mouse collegati a caldo vengono riconosciuti via inotify.
-- **Ricaricamento**: al salvataggio il servizio aggiorna solo la tabella delle mappature,
-  senza rilasciare e riprendere il mouse. Ricorda quali dispositivi sono mouse, perché aprire
-  un nodo evdev costa 4-16 ms: riaprirli tutti bloccava il cursore per ~225 ms (ora ~0,2 ms).
-- **Uscita pulita**: con «Esci», SIGTERM, SIGINT o SIGHUP il servizio rilascia i tasti
-  premuti e il mouse prima di chiudersi.
-- **Finestra** (`quickmap --gui`, renderer software Slint): processo separato, aperto solo
-  quando serve. Al salvataggio scrive `~/.config/quickmap/config.json` e avvisa il servizio
-  tramite il socket `$XDG_RUNTIME_DIR/quickmap.sock`.
-- Mentre si sceglie il tasto da rimappare il servizio rilascia il mouse; il tasto
-  sinistro è escluso dalla cattura (serve per cliccare "Annulla").
+## How it works
+- **Service** (`quickmap --tray`): a single thread with `poll()` over the mice. A mouse is
+  grabbed exclusively (EVIOCGRAB) only if it has an active profile; events that are not
+  remapped go straight to the uinput virtual device "QuickMap". Macros run in their own
+  threads. Hot-plugged mice are detected through inotify.
+- **Reloading**: on save the service only swaps the mapping table, without releasing and
+  re-grabbing the mouse. It remembers which devices are mice, because opening an evdev
+  node takes 4-16 ms: reopening all of them used to freeze the cursor for ~225 ms
+  (now ~0.2 ms).
+- **Clean exit**: on "Quit", SIGTERM, SIGINT or SIGHUP the service releases held keys and
+  the mouse before exiting.
+- **Window** (`quickmap --gui`, Slint software renderer): a separate process, opened only
+  when needed. On save it writes `~/.config/quickmap/config.json` and notifies the service
+  through the socket `$XDG_RUNTIME_DIR/quickmap.sock`.
+- While you pick the button to remap, the service releases the mouse; the left button is
+  excluded from capture (you need it to click "Cancel").
 
-### Il mouse virtuale e le impostazioni di KDE
-Quando un mouse è rimappato, il sistema vede il dispositivo virtuale "QuickMap" al posto del
-mouse vero (succede anche con input-remapper). KWin applica accelerazione e scorrimento per
-dispositivo, quindi "QuickMap" avrebbe le impostazioni predefinite (accelerazione adattiva)
-e la sensibilità cambierebbe. Per evitarlo il servizio copia via D-Bus di KWin profilo di
-accelerazione, velocità, fattore di scorrimento, scorrimento naturale, mancino ed emulazione
-del tasto centrale dal mouse fisico al dispositivo virtuale: quando prende il mouse e a ogni
-salvataggio. Se cambi le impostazioni del mouse mentre è rimappato, spegni e riaccendi la
-rimappatura per ricopiarle.
+### The virtual mouse and KDE settings
+While a mouse is remapped, the system sees the virtual device "QuickMap" instead of the
+real mouse (input-remapper works the same way). KWin applies acceleration and scrolling
+per device, so "QuickMap" would get the default settings (adaptive acceleration) and the
+pointer would feel different. To avoid this, the service copies the acceleration profile,
+speed, scroll factor, natural scrolling, left-handed mode and middle-button emulation
+from the physical mouse to the virtual device over KWin's D-Bus interface: when it grabs
+the mouse and on every save. If you change your mouse settings while it is remapped,
+turn remapping off and on again to copy them over.
 
-## Risorse (misurate)
+## Resource usage (measured)
 | | RAM | CPU |
 |---|---|---|
-| Servizio a riposo | ~9 MB (6 MB PSS) | 0% |
-| Servizio, mouse a 1000 Hz in movimento continuo | ~7 MB | ~2,6% di un core |
-| Finestra aperta | ~26 MB (14 MB PSS) | 0% da ferma |
+| Service, idle | ~9 MB (6 MB PSS) | 0% |
+| Service, 1000 Hz mouse moving continuously | ~7 MB | ~2.6% of one core |
+| Window open | ~26 MB (14 MB PSS) | 0% when idle |
 
-Latenza di inoltro degli eventi: mediana ~0,01-0,02 ms.
+Event forwarding latency: median ~0.01-0.02 ms.
 
-## Note
-- I nomi dei mouse sono quelli di evdev; più dispositivi con lo stesso nome usano lo stesso profilo.
-- Se input-remapper ha un preset attivo sullo stesso mouse, QuickMap non riesce a prenderlo (EBUSY).
+## Notes
+- Mouse names are the evdev ones; several devices with the same name share a profile.
+- If input-remapper has an active preset on the same mouse, QuickMap cannot grab it (EBUSY).
 
-## Test
+## Tests
 ```sh
-cargo test --release -- --ignored   # cattura da tastiera/mouse virtuali (F21-F24)
-./tests/run_engine_test.sh          # motore con mouse virtuale
+cargo test --release -- --ignored   # capture from virtual keyboard/mouse (F21-F24)
+./tests/run_engine_test.sh          # engine with a virtual mouse
 ```
-`run_engine_test.sh` usa una configurazione e un socket temporanei e un dispositivo virtuale
-chiamato "QuickMap Test", quindi funziona anche con il servizio vero in esecuzione e non
-tocca la configurazione reale. Controlla inoltro, mappature, macro, rotella, comandi,
-latenza, ricaricamento senza riprendere il mouse, ritardo del cursore durante il
-ricaricamento e «Sblocca tasti». I tasti emessi sono F21-F24 (innocui) e i modificatori.
+`run_engine_test.sh` uses a temporary config and socket and a virtual device named
+"QuickMap Test", so it works while the real service is running and never touches your
+configuration. It checks forwarding, mappings, macros, the wheel, commands, latency,
+reloading without re-grabbing the mouse, cursor delay during a reload and "Release stuck
+keys". Emitted keys are F21-F24 (harmless) and the modifiers.
 
-Variabili usate dai test: `QM_VIRTUAL_NAME` (nome del dispositivo virtuale),
-`QM_KEEP_ENABLED=1` (non spegnere la rimappatura all'avvio).
+Environment variables used by the tests: `QM_VIRTUAL_NAME` (virtual device name),
+`QM_KEEP_ENABLED=1` (do not turn remapping off at startup).

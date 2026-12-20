@@ -1,4 +1,4 @@
-//! Icona nel system tray (StatusNotifierItem, nativo su KDE Plasma).
+//! System tray icon (StatusNotifierItem, native on KDE Plasma).
 
 use crate::config::{self, Config};
 use crate::engine::{Ctrl, EngineHandle};
@@ -10,19 +10,19 @@ pub struct Tray {
     pub gui: Gui,
 }
 
-/// PID della finestra aperta (None se chiusa).
+/// PID of the open window (None if closed).
 pub type Gui = Arc<Mutex<Option<u32>>>;
 
 pub fn open_gui(gui: &Gui) {
     let mut g = gui.lock().unwrap();
     if g.is_some() {
-        return; // già aperta
+        return; // already open
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let Ok(mut child) = std::process::Command::new(exe).arg("--gui").spawn() else { return };
     let pid = child.id();
     *g = Some(pid);
-    // raccoglie il processo appena la finestra si chiude (niente zombie)
+    // reap the process as soon as the window closes (no zombie)
     let gui = gui.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -33,7 +33,7 @@ pub fn open_gui(gui: &Gui) {
     });
 }
 
-/// Chiude la finestra se è aperta.
+/// Closes the window if it is open.
 pub fn close_gui(gui: &Gui) {
     if let Some(pid) = *gui.lock().unwrap() {
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
@@ -73,11 +73,11 @@ impl ksni::Tray for Tray {
             .map(|p| p.name.as_str())
             .collect();
         let description = if !self.cfg.enabled {
-            "Rimappatura disattivata".to_string()
+            "Remapping off".to_string()
         } else if active.is_empty() {
-            "Nessun profilo attivo".to_string()
+            "No active profile".to_string()
         } else {
-            format!("Attivi: {}", active.join(", "))
+            format!("Active: {}", active.join(", "))
         };
         ksni::ToolTip { title: "QuickMap".into(), description, icon_name: "input-mouse".into(), ..Default::default() }
     }
@@ -88,7 +88,7 @@ impl ksni::Tray for Tray {
         use ksni::menu::*;
         let mut items: Vec<ksni::MenuItem<Self>> = vec![
             CheckmarkItem {
-                label: "Rimappatura attiva".into(),
+                label: "Remapping enabled".into(),
                 checked: self.cfg.enabled,
                 activate: Box::new(|t: &mut Self| {
                     t.cfg.enabled = !t.cfg.enabled;
@@ -100,7 +100,7 @@ impl ksni::Tray for Tray {
             MenuItem::Separator,
         ];
         if self.cfg.profiles.is_empty() {
-            items.push(StandardItem { label: "Nessun profilo salvato".into(), enabled: false, ..Default::default() }.into());
+            items.push(StandardItem { label: "No saved profiles".into(), enabled: false, ..Default::default() }.into());
         }
         for (i, p) in self.cfg.profiles.iter().enumerate() {
             items.push(
@@ -112,7 +112,7 @@ impl ksni::Tray for Tray {
                         let on = !t.cfg.profiles[i].active;
                         let dev = t.cfg.profiles[i].device.clone();
                         if on {
-                            // un solo profilo attivo per mouse
+                            // only one active profile per mouse
                             for p in t.cfg.profiles.iter_mut().filter(|p| p.device == dev) {
                                 p.active = false;
                             }
@@ -128,7 +128,7 @@ impl ksni::Tray for Tray {
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {
-                label: "Apri QuickMap…".into(),
+                label: "Open QuickMap…".into(),
                 icon_name: "configure".into(),
                 activate: Box::new(|t: &mut Self| open_gui(&t.gui)),
                 ..Default::default()
@@ -137,7 +137,7 @@ impl ksni::Tray for Tray {
         );
         items.push(
             StandardItem {
-                label: "Sblocca tasti".into(),
+                label: "Release stuck keys".into(),
                 icon_name: "edit-clear".into(),
                 activate: Box::new(|t: &mut Self| t.engine.send(Ctrl::Unstick)),
                 ..Default::default()
@@ -146,7 +146,7 @@ impl ksni::Tray for Tray {
         );
         items.push(
             StandardItem {
-                label: "Esci".into(),
+                label: "Quit".into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|t: &mut Self| {
                     close_gui(&t.gui);

@@ -1,4 +1,4 @@
-//! Colori e font di sistema letti da ~/.config/kdeglobals (con ripiego su Breeze chiaro).
+//! System colors and font read from ~/.config/kdeglobals (falls back to Breeze Light).
 
 use std::collections::HashMap;
 

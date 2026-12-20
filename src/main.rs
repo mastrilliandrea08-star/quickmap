@@ -20,24 +20,24 @@ fn main() {
         return;
     }
     if has("--unstick") {
-        // sblocca i modificatori tramite il servizio (utile da una scorciatoia)
+        // release stuck modifiers through the service (handy from a keyboard shortcut)
         if !ipc::send("unstick") {
-            eprintln!("quickmap: servizio non attivo");
+            eprintln!("quickmap: service not running");
         }
         return;
     }
     if has("--help") || has("-h") {
-        println!("quickmap            avvia il servizio (tray) e apre la finestra\nquickmap --tray     avvia solo il servizio nel tray\nquickmap --gui      apre solo la finestra\nquickmap --unstick  sblocca Ctrl/Alt/Shift/Meta rimasti premuti");
+        println!("quickmap            start the service (tray) and open the window\nquickmap --tray     start only the tray service\nquickmap --gui      open only the window\nquickmap --unstick  release stuck Ctrl/Alt/Shift/Meta keys");
         return;
     }
 
-    // istanza unica: se il servizio c'è già, gli chiedo di aprire la finestra
+    // single instance: if the service is already running, ask it to open the window
     if ipc::send(if has("--tray") { "reload" } else { "show" }) {
         return;
     }
 
-    // all'avvio da zero la rimappatura parte spenta: si accende dal tray o dalla finestra
-    // (QM_KEEP_ENABLED lascia lo stato salvato, serve ai test)
+    // on a fresh start remapping is off: it is turned on from the tray or the window
+    // (QM_KEEP_ENABLED keeps the saved state, used by the tests)
     if std::env::var_os("QM_KEEP_ENABLED").is_none() {
         let mut cfg = config::load();
         if cfg.enabled {
@@ -53,7 +53,7 @@ fn main() {
     let tray_handle = match tray.spawn() {
         Ok(h) => Some(Arc::new(h)),
         Err(e) => {
-            eprintln!("quickmap: tray non disponibile ({e})");
+            eprintln!("quickmap: tray not available ({e})");
             None
         }
     };
@@ -75,7 +75,7 @@ fn main() {
                 _ => {}
             });
         }
-        Err(e) => eprintln!("quickmap: socket non disponibile ({e})"),
+        Err(e) => eprintln!("quickmap: socket not available ({e})"),
     }
 
     if !has("--tray") {
@@ -83,7 +83,7 @@ fn main() {
     }
 
     if let Err(e) = engine::run(rx, handle) {
-        eprintln!("quickmap: errore del motore: {e}\nServe accesso a /dev/uinput e /dev/input (gruppo input).");
+        eprintln!("quickmap: engine error: {e}\nAccess to /dev/uinput and /dev/input is required (input group).");
         std::process::exit(1);
     }
     let _ = std::fs::remove_file(ipc::socket_path());

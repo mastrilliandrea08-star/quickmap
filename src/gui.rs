@@ -1,4 +1,4 @@
-//! Finestra di configurazione (processo separato, aperto solo quando serve).
+//! Settings window (a separate process, opened only when needed).
 
 use crate::capture::{self, CapEvent, Capture};
 use crate::config::{self, Action, Config, Macro, Mapping, Profile, Step};
@@ -29,7 +29,7 @@ struct State {
     target: Target,
     last_end: Option<SystemTime>,
     file_mtime: Option<SystemTime>,
-    /// Modifiche non ancora salvate (il servizio non le vede finché non si preme Salva).
+    /// Unsaved changes (the service does not see them until Save is pressed).
     dirty: bool,
     ipc: Sender<&'static str>,
 }
@@ -40,11 +40,11 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    ST.with(|s| f(s.borrow_mut().as_mut().expect("stato")))
+    ST.with(|s| f(s.borrow_mut().as_mut().expect("state")))
 }
 
 fn win() -> AppWindow {
-    UI.with(|u| u.borrow().as_ref().and_then(|w| w.upgrade())).expect("finestra")
+    UI.with(|u| u.borrow().as_ref().and_then(|w| w.upgrade())).expect("window")
 }
 
 fn ss(s: impl AsRef<str>) -> SharedString {
@@ -59,20 +59,20 @@ fn mtime() -> Option<SystemTime> {
     std::fs::metadata(config::path()).and_then(|m| m.modified()).ok()
 }
 
-/// Ordina i modificatori prima degli altri tasti (Ctrl + Shift + C).
+/// Puts modifiers before the other keys (Ctrl + Shift + C).
 fn sort_combo(mut k: Vec<u16>) -> Vec<u16> {
     k.sort_by_key(|&c| !keys::is_modifier(c));
     k
 }
 
-// ------------------------------------------------------------------ salvataggio
+// ------------------------------------------------------------------ saving
 
 fn set_dirty(v: bool) {
     with(|s| s.dirty = v);
     win().global::<App>().set_dirty(v);
 }
 
-/// Scrive la configurazione e avvisa il servizio. Restituisce false se il salvataggio fallisce.
+/// Writes the configuration and notifies the service. Returns false if saving fails.
 fn save() -> bool {
     let ok = with(|s| {
         let ok = config::save(&s.cfg).is_ok();
@@ -88,12 +88,12 @@ fn save() -> bool {
     ok
 }
 
-/// Segna una modifica: resta solo nella finestra finché non si preme Salva.
+/// Marks a change: it stays in the window until Save is pressed.
 fn save_soon() {
     set_dirty(true);
 }
 
-/// Scarta le modifiche e ricarica la configurazione salvata.
+/// Discards the changes and reloads the saved configuration.
 fn revert() {
     with(|s| {
         s.cfg = config::load();
@@ -103,7 +103,7 @@ fn revert() {
     refresh_all();
 }
 
-// ------------------------------------------------------------------ aggiornamento della UI
+// ------------------------------------------------------------------ UI refresh
 
 fn refresh_profiles() {
     let ui = win();
@@ -129,7 +129,7 @@ fn refresh_profiles() {
         }
         let labels: Vec<String> = devs
             .iter()
-            .map(|d| if s.devices.contains(d) { d.clone() } else { format!("{d} (scollegato)") })
+            .map(|d| if s.devices.contains(d) { d.clone() } else { format!("{d} (disconnected)") })
             .collect();
         app.set_device(p.and_then(|p| devs.iter().position(|d| *d == p.device)).map_or(-1, |i| i as i32));
         app.set_devices(strings(labels));
@@ -195,7 +195,7 @@ fn refresh_total() {
         let txt = s.macro_idx.map(|i| &s.cfg.macros[i]).map_or(String::new(), |m| {
             let t: u32 = m.steps.iter().map(|x| x.hold + x.delay).sum();
             let n = m.steps.len();
-            format!("{n} {} · durata totale {t} ms", if n == 1 { "passo" } else { "passi" })
+            format!("{n} {} · total duration {t} ms", if n == 1 { "step" } else { "steps" })
         });
         ui.global::<App>().set_macro_total(ss(txt));
     });
@@ -206,7 +206,7 @@ fn refresh_all() {
     refresh_macros();
 }
 
-// ------------------------------------------------------------------ cattura
+// ------------------------------------------------------------------ capture
 
 fn stop_capture() {
     let was_learn = with(|s| {
@@ -324,7 +324,7 @@ fn on_chord(ev: CapEvent) {
                     m.steps.push(st.clone());
                     Some(st)
                 });
-                // aggiorna solo l'ultima riga e aggiunge la nuova: niente ricostruzione della lista
+                // only update the last row and append the new one: no list rebuild
                 if let Some(st) = row {
                     let steps = app.get_steps();
                     if let Some(vm) = steps.as_any().downcast_ref::<VecModel<StepRow>>() {
@@ -349,8 +349,8 @@ fn on_chord(ev: CapEvent) {
 fn connect(ui: &AppWindow) {
     let app = ui.global::<App>();
 
-    // l'interruttore generale agisce subito, ma salva solo sé stesso:
-    // le altre modifiche in sospeso restano da salvare
+    // the master switch acts immediately but only saves itself:
+    // other pending changes still need Save
     app.on_set_enabled(|v| {
         with(|s| {
             s.cfg.enabled = v;
@@ -382,7 +382,7 @@ fn connect(ui: &AppWindow) {
         }
     });
 
-    // profili
+    // profiles
     app.on_new_profile(|| {
         with(|s| {
             let n = s.cfg.profiles.len() + 1;
@@ -390,7 +390,7 @@ fn connect(ui: &AppWindow) {
             for p in s.cfg.profiles.iter_mut().filter(|p| p.device == device) {
                 p.active = false;
             }
-            s.cfg.profiles.push(Profile { name: format!("Profilo {n}"), device, active: true, mappings: Vec::new() });
+            s.cfg.profiles.push(Profile { name: format!("Profile {n}"), device, active: true, mappings: Vec::new() });
             s.profile = Some(s.cfg.profiles.len() - 1);
         });
         refresh_profiles();
@@ -465,7 +465,7 @@ fn connect(ui: &AppWindow) {
         refresh_profiles();
     });
 
-    // mappature
+    // mappings
     app.on_learn(|| {
         if with(|s| s.profile.is_some()) {
             start_capture(Target::Learn);
@@ -651,7 +651,7 @@ fn connect(ui: &AppWindow) {
     });
 }
 
-// ------------------------------------------------------------------ avvio
+// ------------------------------------------------------------------ startup
 
 fn apply_theme(ui: &AppWindow) {
     let t = theme::load();
@@ -676,7 +676,7 @@ fn apply_theme(ui: &AppWindow) {
 }
 
 pub fn run() {
-    // un solo thread per i comandi al servizio, così restano in ordine
+    // a single thread for the service commands, so they stay in order
     let (tx, rx) = std::sync::mpsc::channel::<&'static str>();
     std::thread::spawn(move || {
         for cmd in rx {
@@ -684,7 +684,7 @@ pub fn run() {
         }
     });
 
-    // se il servizio non c'è, lo avvio (resta attivo nel tray anche dopo la chiusura)
+    // start the service if it is not running (it stays in the tray after the window closes)
     let service = ipc::send("ping") || {
         use std::os::unix::process::CommandExt;
         let ok = std::env::current_exe()
@@ -697,9 +697,9 @@ pub fn run() {
         })
     };
 
-    let ui = AppWindow::new().expect("impossibile creare la finestra");
-    // va chiamato dopo new() (serve la piattaforma) e prima di run(): il compositor
-    // usa l'app_id per trovare quickmap.desktop e quindi l'icona
+    let ui = AppWindow::new().expect("cannot create the window");
+    // must be called after new() (needs the platform) and before run(): the compositor
+    // uses the app_id to find quickmap.desktop and therefore the icon
     let _ = slint::set_xdg_app_id("quickmap");
     apply_theme(&ui);
     let app = ui.global::<App>();
@@ -725,7 +725,7 @@ pub fn run() {
     connect(&ui);
     refresh_all();
 
-    // modifiche esterne (es. dal tray): ricarico la configurazione
+    // external changes (e.g. from the tray): reload the configuration
     let watcher = slint::Timer::default();
     watcher.start(slint::TimerMode::Repeated, Duration::from_secs(1), || {
         let changed = with(|s| {
@@ -752,8 +752,8 @@ pub fn run() {
         slint::CloseRequestResponse::HideWindow
     });
 
-    ui.run().expect("errore della finestra");
+    ui.run().expect("window error");
     stop_capture();
-    // lascia al thread IPC il tempo di consegnare l'ultimo "reload"
+    // give the IPC thread time to deliver the last "reload"
     std::thread::sleep(Duration::from_millis(100));
 }

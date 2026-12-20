@@ -28,14 +28,14 @@ Inspired by input-remapper, but simpler and for mice only. Built for KDE Plasma.
 ```sh
 ./install.sh
 ```
-Builds the app, installs it to `~/.local/bin/quickmap`, adds an application menu entry
-and tray autostart at login, then (re)starts the service.
+Builds the app, installs it to `~/.local/bin/quickmap`, adds an application menu entry,
+then (re)starts the service. QuickMap does **not** start at login: launch it from the
+application menu when you need it.
 
 ### Uninstall
 ```sh
 pkill -x quickmap
 rm ~/.local/bin/quickmap ~/.local/share/applications/quickmap.desktop \
-   ~/.config/autostart/quickmap.desktop \
    ~/.local/share/icons/hicolor/scalable/apps/quickmap.svg
 rm -r ~/.config/quickmap   # only if you also want to delete profiles and macros
 ```
@@ -44,12 +44,12 @@ rm -r ~/.config/quickmap   # only if you also want to delete profiles and macros
 | Command | What it does |
 |---|---|
 | `quickmap` | starts the service (if not running) and opens the window |
-| `quickmap --tray` | starts only the tray service (used at login) |
+| `quickmap --tray` | starts only the tray service |
 | `quickmap --gui` | opens only the window |
 | `quickmap --unstick` | releases Ctrl/Alt/Shift/Meta keys stuck "pressed" |
 
-- **Remapping is off at startup**: when the service starts from scratch (login or first
-  launch) your mice behave normally. Turn it on with "Remapping enabled" in the tray or
+- **Remapping is off at startup**: when the service starts from scratch your mice behave
+  normally. Turn it on with "Remapping enabled" in the tray or
   the switch at the bottom left of the window. If the service is already running,
   launching the app again does not turn it off.
 - **Tray**: clicking the icon opens the window. Menu: master switch, profiles,

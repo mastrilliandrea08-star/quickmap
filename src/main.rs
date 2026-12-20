@@ -36,6 +36,16 @@ fn main() {
         return;
     }
 
+    // all'avvio da zero la rimappatura parte spenta: si accende dal tray o dalla finestra
+    // (QM_KEEP_ENABLED lascia lo stato salvato, serve ai test)
+    if std::env::var_os("QM_KEEP_ENABLED").is_none() {
+        let mut cfg = config::load();
+        if cfg.enabled {
+            cfg.enabled = false;
+            let _ = config::save(&cfg);
+        }
+    }
+
     let (handle, rx) = engine::channel();
     let gui: tray::Gui = Arc::new(Mutex::new(None));
 

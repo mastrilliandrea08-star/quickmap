@@ -23,6 +23,8 @@ Serve l'utente nel gruppo `input` (per `/dev/input/event*` e `/dev/uinput`).
 ## Uso
 - `quickmap` avvia il servizio (se non è già attivo) e apre la finestra.
 - `quickmap --tray` avvia solo il servizio nel tray (usato all'avvio).
+- Quando il servizio parte da zero (login o primo avvio) la rimappatura è **spenta**:
+  si accende dal tray («Rimappatura attiva») o dall'interruttore nella finestra.
 - Clic sull'icona nel tray: apre la finestra. Menu: interruttore generale, profili, «Sblocca tasti», esci.
 - Se Ctrl/Alt/Shift/Meta restano "premuti" (i clic non funzionano più): «Sblocca tasti» nel tray,
   oppure `quickmap --unstick` (si può assegnare a una scorciatoia di Plasma).

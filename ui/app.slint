@@ -1,0 +1,1258 @@
+import { ListView, Palette } from "std-widgets.slint";
+
+// ------------------------------------------------------------------ tema
+
+export global Theme {
+    in property <color> window: #eff0f1;
+    in property <color> view: #ffffff;
+    in property <color> view-alt: #f7f7f7;
+    in property <color> button: #fcfcfc;
+    in property <color> fg: #232629;
+    in property <color> fg-dim: #707d8a;
+    in property <color> accent: #3daee9;
+    in property <color> accent-fg: #ffffff;
+    in property <color> hover: #3daee9;
+    in property <color> negative: #da4453;
+    in property <color> positive: #27ae60;
+    in property <bool> dark: false;
+    in property <string> font: "Noto Sans";
+    in property <length> font-size: 13px;
+    out property <color> border: fg.with-alpha(0.16);
+    out property <color> soft: fg.with-alpha(0.07);
+    out property <length> radius: 5px;
+}
+
+export struct MappingRow {
+    trigger: string,
+    kind: int,
+    keys: string,
+    macro-index: int,
+    command: string,
+}
+
+export struct StepRow {
+    keys: string,
+    hold: int,
+    delay: int,
+}
+
+export global App {
+    in-out property <int> page: 0;
+    // profili
+    in property <[string]> profiles;
+    in property <int> profile: -1;
+    in property <string> profile-name;
+    in property <bool> profile-active;
+    in property <[string]> devices;
+    in property <int> device: -1;
+    in property <[MappingRow]> mappings;
+    // macro
+    in property <[string]> macro-names;
+    in property <int> macro: -1;
+    in property <string> macro-name;
+    in property <bool> macro-repeat;
+    in property <[StepRow]> steps;
+    in property <string> macro-total;
+    // varie
+    in property <[string]> special-keys;
+    in property <[string]> kinds: ["Tasti", "Macro", "Comando", "Disattivato"];
+    in property <bool> enabled: true;
+    in property <bool> service: true;
+    // 0 nessuna, 1 tasto mouse, 2 combinazione, 3 registrazione macro
+    in property <int> capture-mode: 0;
+    in property <string> capture-preview;
+
+    callback set-enabled(bool);
+    callback new-profile();
+    callback delete-profile();
+    callback select-profile(int);
+    callback rename-profile(string);
+    callback set-profile-active(bool);
+    callback select-device(int);
+    callback refresh-devices();
+    callback learn();
+    callback cancel-capture();
+    callback set-kind(int, int);
+    callback capture-keys(int);
+    callback set-special(int, int);
+    callback set-macro(int, int);
+    callback set-command(int, string);
+    callback delete-mapping(int);
+
+    callback new-macro();
+    callback delete-macro();
+    callback select-macro(int);
+    callback rename-macro(string);
+    callback set-repeat(bool);
+    callback toggle-record();
+    callback add-step();
+    callback add-special-step(int);
+    callback recapture-step(int);
+    callback set-hold(int, int);
+    callback set-delay(int, int);
+    callback move-step(int, int);
+    callback delete-step(int);
+    callback clear-steps();
+}
+
+// ------------------------------------------------------------------ componenti
+
+component Icon inherits Image {
+    width: 16px;
+    height: 16px;
+    colorize: Theme.fg;
+}
+
+component QButton inherits Rectangle {
+    horizontal-stretch: 0;
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> primary;
+    in property <bool> flat;
+    in property <bool> danger;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> tip;
+    callback clicked;
+    property <bool> filled: primary || checked;
+    property <color> ink: filled ? Theme.accent-fg : danger && ta.has-hover ? Theme.negative : Theme.fg;
+    height: 30px;
+    min-width: lay.min-width;
+    border-radius: Theme.radius;
+    opacity: enabled ? 1 : 0.45;
+    background: filled ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : flat ? (ta.pressed ? Theme.fg.with-alpha(0.14) : ta.has-hover ? Theme.soft : transparent)
+        : (ta.pressed ? Theme.fg.with-alpha(0.12) : Theme.button);
+    border-width: filled || flat ? 0px : 1px;
+    border-color: ta.has-hover ? (danger ? Theme.negative : Theme.hover) : Theme.border;
+    animate background { duration: 90ms; }
+    lay := HorizontalLayout {
+        padding-left: root.text == "" ? 7px : 12px;
+        padding-right: root.text == "" ? 7px : 12px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                colorize: root.ink;
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Pulsante che chiede conferma con un secondo clic.
+component ConfirmButton inherits QButton {
+    in property <string> label;
+    in property <string> confirm-label: "Conferma";
+    callback confirmed;
+    property <bool> armed;
+    danger: true;
+    flat: !armed;
+    text: armed ? confirm-label : label;
+    clicked => {
+        if (armed) {
+            armed = false;
+            confirmed();
+        } else {
+            armed = true;
+            t.running = true;
+        }
+    }
+    t := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            root.armed = false;
+            self.running = false;
+        }
+    }
+}
+
+component QSwitch inherits Rectangle {
+    horizontal-stretch: 0;
+    in property <bool> checked;
+    in property <string> text;
+    callback toggled(bool);
+    height: 26px;
+    min-width: lay.min-width;
+    lay := HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.checked ? Theme.accent : Theme.fg.with-alpha(0.12);
+                border-width: 1px;
+                border-color: root.checked ? Theme.accent : ta.has-hover ? Theme.hover : Theme.border;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    y: 2px;
+                    x: root.checked ? parent.width - 16px : 2px;
+                    border-radius: 7px;
+                    background: root.checked ? Theme.accent-fg : Theme.fg.with-alpha(0.75);
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: Theme.fg;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+}
+
+component QField inherits Rectangle {
+    in property <string> text;
+    in property <string> placeholder;
+    callback edited(string);
+    callback accepted(string);
+    height: 30px;
+    border-radius: Theme.radius;
+    background: Theme.view;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : Theme.border;
+    changed text => {
+        ti.text = root.text;
+    }
+    init => {
+        ti.text = root.text;
+    }
+    if ti.text == "": Text {
+        x: 9px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.fg-dim;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        color: Theme.fg;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.accent-fg;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+}
+
+// Campo numerico in millisecondi: si scrive, o si usa la rotella / i pulsanti.
+component QNumber inherits Rectangle {
+    in property <int> value;
+    in property <int> step: 10;
+    in property <int> maximum: 60000;
+    callback edited(int);
+    width: 104px;
+    height: 28px;
+    border-radius: Theme.radius;
+    background: Theme.view;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : wheel.has-hover ? Theme.hover.with-alpha(0.6) : Theme.border;
+    function set(v: int) {
+        root.edited(max(0, min(root.maximum, v)));
+    }
+    changed value => {
+        ti.text = root.value;
+    }
+    init => {
+        ti.text = root.value;
+    }
+    wheel := TouchArea {
+        scroll-event(e) => {
+            if (e.delta-y > 0) {
+                root.set(root.value + root.step);
+            } else if (e.delta-y < 0) {
+                root.set(root.value - root.step);
+            }
+            accept
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 2px;
+        spacing: 3px;
+        ti := TextInput {
+            color: Theme.fg;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            input-type: number;
+            single-line: true;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.accent-fg;
+            edited => {
+                if (self.text.is-float()) {
+                    root.set(self.text.to-float().round());
+                }
+            }
+        }
+        Text {
+            text: "ms";
+            color: Theme.fg-dim;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            width: 16px;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            for d in [1, -1]: Rectangle {
+                border-radius: 3px;
+                background: a.has-hover ? Theme.soft : transparent;
+                Icon {
+                    width: 10px;
+                    height: 10px;
+                    source: d > 0 ? @image-url("icons/up.svg") : @image-url("icons/down.svg");
+                    colorize: Theme.fg-dim;
+                }
+                a := TouchArea {
+                    clicked => {
+                        root.set(root.value + d * root.step);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component QCombo inherits Rectangle {
+    in property <[string]> model;
+    in property <int> current-index: -1;
+    in property <string> placeholder;
+    callback selected(int);
+    property <bool> valid: current-index >= 0 && current-index < model.length;
+    property <length> item-h: 28px;
+    height: 30px;
+    min-width: 120px;
+    border-radius: Theme.radius;
+    background: ta.pressed ? Theme.fg.with-alpha(0.12) : Theme.button;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.hover : Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.valid ? root.model[root.current-index] : root.placeholder;
+            color: root.valid ? Theme.fg : Theme.fg-dim;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 12px;
+                height: 12px;
+                source: @image-url("icons/down.svg");
+                colorize: Theme.fg-dim;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 200px);
+        height: min(root.model.length * root.item-h + 10px, 330px);
+        Rectangle {
+            background: Theme.view;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 10px;
+            drop-shadow-color: #00000050;
+            Flickable {
+                content-width: self.width;
+                content-height: root.model.length * root.item-h + 10px;
+                for item[i] in root.model: Rectangle {
+                    x: 5px;
+                    y: 5px + i * root.item-h;
+                    width: parent.width - 10px;
+                    height: root.item-h;
+                    border-radius: 4px;
+                    background: i == root.current-index ? Theme.accent.with-alpha(0.25) : ia.has-hover ? Theme.soft : transparent;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: item;
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ia := TouchArea {
+                        clicked => {
+                            root.selected(i);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Tasti mostrati come "chip" cliccabile.
+component KeyChip inherits Rectangle {
+    in property <string> text;
+    in property <string> empty: "Clic e premi i tasti…";
+    callback clicked;
+    height: 28px;
+    min-width: 90px;
+    border-radius: Theme.radius;
+    background: ta.has-hover ? Theme.accent.with-alpha(0.18) : Theme.accent.with-alpha(0.10);
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.accent : Theme.accent.with-alpha(0.35);
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 14px;
+                height: 14px;
+                source: @image-url("icons/keyboard.svg");
+                colorize: root.text == "" ? Theme.fg-dim : Theme.accent;
+            }
+        }
+        Text {
+            text: root.text == "" ? root.empty : root.text;
+            color: root.text == "" ? Theme.fg-dim : Theme.fg;
+            font-weight: root.text == "" ? 400 : 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked;
+    height: 36px;
+    border-radius: Theme.radius;
+    background: selected ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.soft : transparent;
+    border-width: selected ? 1px : 0px;
+    border-color: Theme.accent.with-alpha(0.5);
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 18px;
+                height: 18px;
+                source: root.icon;
+                colorize: root.selected ? Theme.accent : Theme.fg;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.fg;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    background: Theme.view;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+}
+
+component Title inherits Text {
+    color: Theme.fg;
+    font-size: Theme.font-size * 1.55;
+    font-weight: 600;
+}
+
+component Dim inherits Text {
+    color: Theme.fg-dim;
+    vertical-alignment: center;
+}
+
+component EmptyState inherits VerticalLayout {
+    in property <string> title;
+    in property <string> body;
+    in property <image> icon;
+    alignment: center;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            width: 48px;
+            height: 48px;
+            source: root.icon;
+            colorize: Theme.fg-dim.with-alpha(0.6);
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.fg;
+        font-size: Theme.font-size * 1.2;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.body;
+        color: Theme.fg-dim;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+// ------------------------------------------------------------------ pagina mappature
+
+component MappingLine inherits Rectangle {
+    in property <MappingRow> item;
+    in property <int> index;
+    height: 50px;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 155px;
+                height: 30px;
+                border-radius: Theme.radius;
+                background: Theme.soft;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    spacing: 7px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: @image-url("icons/mouse.svg");
+                        }
+                    }
+                    Text {
+                        text: root.item.trigger;
+                        color: Theme.fg;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("icons/arrow.svg");
+                colorize: Theme.fg-dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            QCombo {
+                width: 150px;
+                model: App.kinds;
+                current-index: root.item.kind;
+                selected(k) => {
+                    App.set-kind(root.index, k);
+                }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            if root.item.kind == 0: KeyChip {
+                horizontal-stretch: 1;
+                text: root.item.keys;
+                clicked => {
+                    App.capture-keys(root.index);
+                }
+            }
+            if root.item.kind == 0: QCombo {
+                width: 105px;
+                placeholder: "Altri…";
+                model: App.special-keys;
+                selected(s) => {
+                    App.set-special(root.index, s);
+                }
+            }
+            if root.item.kind == 1: QCombo {
+                horizontal-stretch: 1;
+                model: App.macro-names;
+                current-index: root.item.macro-index;
+                placeholder: App.macro-names.length == 0 ? "Nessuna macro: creala nella pagina Macro" : "Scegli una macro";
+                selected(m) => {
+                    App.set-macro(root.index, m);
+                }
+            }
+            if root.item.kind == 2: QField {
+                horizontal-stretch: 1;
+                text: root.item.command;
+                placeholder: "Comando, es. spectacle -r";
+                edited(t) => {
+                    App.set-command(root.index, t);
+                }
+            }
+            if root.item.kind == 3: Dim {
+                horizontal-stretch: 1;
+                text: "Il tasto non farà nulla";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            QButton {
+                flat: true;
+                danger: true;
+                icon: @image-url("icons/trash.svg");
+                clicked => {
+                    App.delete-mapping(root.index);
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component MappingsPage inherits VerticalLayout {
+    padding: 22px;
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 10px;
+        Title {
+            text: "Mappature";
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if App.profile >= 0: QSwitch {
+            text: "Profilo attivo";
+            checked: App.profile-active;
+            toggled(v) => {
+                App.set-profile-active(v);
+            }
+        }
+    }
+    if App.profiles.length == 0: EmptyState {
+        vertical-stretch: 1;
+        icon: @image-url("icons/mouse.svg");
+        title: "Nessun profilo";
+        body: "Un profilo raccoglie le mappature di un mouse.\nPuoi averne quanti vuoi e attivarli dal system tray.";
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+            QButton {
+                primary: true;
+                icon: @image-url("icons/plus.svg");
+                text: "Nuovo profilo";
+                clicked => {
+                    App.new-profile();
+                }
+            }
+        }
+    }
+    if App.profiles.length > 0: GridLayout {
+        spacing: 8px;
+        Row {
+            Dim {
+                text: "Profilo";
+                min-width: 60px;
+            }
+            QCombo {
+                horizontal-stretch: 1;
+                model: App.profiles;
+                current-index: App.profile;
+                selected(i) => {
+                    App.select-profile(i);
+                }
+            }
+            QButton {
+                icon: @image-url("icons/plus.svg");
+                text: "Nuovo";
+                clicked => {
+                    App.new-profile();
+                }
+            }
+            ConfirmButton {
+                icon: @image-url("icons/trash.svg");
+                label: "Elimina";
+                confirmed => {
+                    App.delete-profile();
+                }
+            }
+        }
+        Row {
+            Dim {
+                text: "Nome";
+            }
+            QField {
+                text: App.profile-name;
+                placeholder: "Nome del profilo";
+                edited(t) => {
+                    App.rename-profile(t);
+                }
+            }
+        }
+        Row {
+            Dim {
+                text: "Mouse";
+            }
+            QCombo {
+                model: App.devices;
+                current-index: App.device;
+                placeholder: "Nessun mouse trovato";
+                selected(i) => {
+                    App.select-device(i);
+                }
+            }
+            QButton {
+                flat: true;
+                icon: @image-url("icons/refresh.svg");
+                text: "Aggiorna";
+                clicked => {
+                    App.refresh-devices();
+                }
+            }
+        }
+    }
+    if App.profiles.length > 0: Card {
+        vertical-stretch: 1;
+        if App.mappings.length == 0: EmptyState {
+            width: parent.width - 60px;
+            x: 30px;
+            height: parent.height;
+            icon: @image-url("icons/mouse.svg");
+            title: "Nessun tasto rimappato";
+            body: "Premi «Aggiungi tasto» e poi il tasto del mouse da rimappare\n(laterali, centrale, destro o la rotella).";
+        }
+        ListView {
+            for m[i] in App.mappings: MappingLine {
+                item: m;
+                index: i;
+            }
+        }
+    }
+    if App.profiles.length > 0: HorizontalLayout {
+        spacing: 10px;
+        QButton {
+            primary: true;
+            icon: @image-url("icons/plus.svg");
+            text: "Aggiungi tasto";
+            clicked => {
+                App.learn();
+            }
+        }
+        Dim {
+            text: App.profile-active ? "" : "Profilo non attivo: le mappature non vengono applicate.";
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ pagina macro
+
+component StepLine inherits Rectangle {
+    in property <StepRow> item;
+    in property <int> index;
+    in property <int> count;
+    height: 46px;
+    background: Math.mod(index, 2) == 1 ? Theme.fg.with-alpha(0.025) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        Dim {
+            width: 24px;
+            text: root.index + 1;
+            horizontal-alignment: right;
+        }
+        KeyChip {
+            horizontal-stretch: 1;
+            text: root.item.keys;
+            clicked => {
+                App.recapture-step(root.index);
+            }
+        }
+        QNumber {
+            value: root.item.hold;
+            edited(v) => {
+                App.set-hold(root.index, v);
+            }
+        }
+        QNumber {
+            value: root.item.delay;
+            edited(v) => {
+                App.set-delay(root.index, v);
+            }
+        }
+        HorizontalLayout {
+            spacing: 0px;
+            QButton {
+                flat: true;
+                enabled: root.index > 0;
+                icon: @image-url("icons/up.svg");
+                clicked => {
+                    App.move-step(root.index, -1);
+                }
+            }
+            QButton {
+                flat: true;
+                enabled: root.index < root.count - 1;
+                icon: @image-url("icons/down.svg");
+                clicked => {
+                    App.move-step(root.index, 1);
+                }
+            }
+            QButton {
+                flat: true;
+                danger: true;
+                icon: @image-url("icons/trash.svg");
+                clicked => {
+                    App.delete-step(root.index);
+                }
+            }
+        }
+    }
+}
+
+component MacrosPage inherits HorizontalLayout {
+    // elenco macro
+    Rectangle {
+        width: 200px;
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 22px;
+            spacing: 8px;
+            Title {
+                text: "Macro";
+            }
+            ListView {
+                vertical-stretch: 1;
+                for name[i] in App.macro-names: VerticalLayout {
+                    padding-bottom: 2px;
+                    NavItem {
+                        text: name;
+                        icon: @image-url("icons/keyboard.svg");
+                        selected: i == App.macro;
+                        clicked => {
+                            App.select-macro(i);
+                        }
+                    }
+                }
+            }
+            QButton {
+                icon: @image-url("icons/plus.svg");
+                text: "Nuova macro";
+                clicked => {
+                    App.new-macro();
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.border;
+        }
+    }
+    if App.macro < 0: EmptyState {
+        horizontal-stretch: 1;
+        padding: 30px;
+        icon: @image-url("icons/keyboard.svg");
+        title: App.macro-names.length == 0 ? "Nessuna macro" : "Seleziona una macro";
+        body: "Una macro è una sequenza di tasti con durate e pause.\nRegistrala dalla tastiera o inserisci i tasti uno alla volta,\npoi assegnala a un tasto del mouse nella pagina Mappature.";
+    }
+    if App.macro >= 0: VerticalLayout {
+        horizontal-stretch: 1;
+        padding: 22px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            QField {
+                horizontal-stretch: 1;
+                text: App.macro-name;
+                placeholder: "Nome della macro";
+                edited(t) => {
+                    App.rename-macro(t);
+                }
+            }
+            ConfirmButton {
+                icon: @image-url("icons/trash.svg");
+                label: "Elimina";
+                confirmed => {
+                    App.delete-macro();
+                }
+            }
+        }
+        QSwitch {
+            text: "Ripeti finché il tasto del mouse resta premuto";
+            checked: App.macro-repeat;
+            toggled(v) => {
+                App.set-repeat(v);
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            QButton {
+                checked: App.capture-mode == 3;
+                icon: App.capture-mode == 3 ? @image-url("icons/stop.svg") : @image-url("icons/record.svg");
+                text: App.capture-mode == 3 ? "Ferma" : "Registra";
+                clicked => {
+                    App.toggle-record();
+                }
+            }
+            QButton {
+                enabled: App.capture-mode != 3;
+                icon: @image-url("icons/plus.svg");
+                text: "Aggiungi tasti";
+                clicked => {
+                    App.add-step();
+                }
+            }
+            QCombo {
+                width: 150px;
+                placeholder: "Tasto speciale…";
+                model: App.special-keys;
+                selected(s) => {
+                    App.add-special-step(s);
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            ConfirmButton {
+                label: "Svuota";
+                confirm-label: "Svuota tutto";
+                enabled: App.steps.length > 0;
+                confirmed => {
+                    App.clear-steps();
+                }
+            }
+        }
+        if App.capture-mode == 3: Rectangle {
+            height: 38px;
+            border-radius: Theme.radius;
+            background: Theme.negative.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.negative.with-alpha(0.5);
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    rec := Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: Theme.negative;
+                        opacity: blink.on ? 1 : 0.25;
+                        animate opacity { duration: 300ms; }
+                    }
+                }
+                Text {
+                    text: App.capture-preview == "" ? "Registrazione in corso: premi i tasti sulla tastiera, poi «Ferma»." : App.capture-preview;
+                    color: Theme.fg;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            blink := Timer {
+                in-out property <bool> on: true;
+                interval: 600ms;
+                triggered => {
+                    self.on = !self.on;
+                }
+            }
+        }
+        Card {
+            vertical-stretch: 1;
+            VerticalLayout {
+                Rectangle {
+                    height: 34px;
+                    background: Theme.soft;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        Dim {
+                            width: 24px;
+                            text: "#";
+                            horizontal-alignment: right;
+                        }
+                        Dim {
+                            horizontal-stretch: 1;
+                            text: "Tasti";
+                        }
+                        Dim {
+                            width: 104px;
+                            text: "Pressione";
+                        }
+                        Dim {
+                            width: 104px;
+                            text: "Attesa dopo";
+                        }
+                        Rectangle {
+                            width: 90px;
+                        }
+                    }
+                }
+                if App.steps.length == 0: Dim {
+                    vertical-stretch: 1;
+                    horizontal-alignment: center;
+                    text: "Nessun tasto. Usa «Registra» o «Aggiungi tasti».";
+                }
+                if App.steps.length > 0: ListView {
+                    vertical-stretch: 1;
+                    for s[i] in App.steps: StepLine {
+                        item: s;
+                        index: i;
+                        count: App.steps.length;
+                    }
+                }
+            }
+        }
+        Dim {
+            text: App.macro-total;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ finestra
+
+export component AppWindow inherits Window {
+    title: "QuickMap";
+    icon: @image-url("../packaging/quickmap.svg");
+    preferred-width: 980px;
+    preferred-height: 600px;
+    min-width: 820px;
+    min-height: 480px;
+    background: Theme.window;
+    default-font-family: Theme.font;
+    default-font-size: Theme.font-size;
+
+    public function focus-catcher() {
+        catcher.focus();
+    }
+
+    init => {
+        Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // Durante la cattura i tasti premuti non devono attivare la finestra.
+    catcher := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            App.capture-mode != 0 ? accept : reject
+        }
+        key-released(e) => {
+            App.capture-mode != 0 ? accept : reject
+        }
+    }
+
+    HorizontalLayout {
+        // barra laterale
+        Rectangle {
+            width: 210px;
+            background: Theme.view;
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 18px;
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-bottom: 14px;
+                    spacing: 10px;
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        source: @image-url("../packaging/quickmap.svg");
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "QuickMap";
+                            color: Theme.fg;
+                            font-size: Theme.font-size * 1.2;
+                            font-weight: 700;
+                        }
+                        Dim {
+                            text: "Rimappatura mouse";
+                            font-size: Theme.font-size * 0.9;
+                        }
+                    }
+                }
+                NavItem {
+                    text: "Mappature";
+                    icon: @image-url("icons/mouse.svg");
+                    selected: App.page == 0;
+                    clicked => {
+                        App.page = 0;
+                    }
+                }
+                NavItem {
+                    text: "Macro";
+                    icon: @image-url("icons/keyboard.svg");
+                    selected: App.page == 1;
+                    clicked => {
+                        App.page = 1;
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                if !App.service: Rectangle {
+                    height: 48px;
+                    border-radius: Theme.radius;
+                    background: Theme.negative.with-alpha(0.14);
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: "Servizio non attivo:\nle mappature non funzionano.";
+                        color: Theme.fg;
+                        font-size: Theme.font-size * 0.9;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-top: 8px;
+                    QSwitch {
+                        text: App.enabled ? "Rimappatura attiva" : "Rimappatura spenta";
+                        checked: App.enabled;
+                        toggled(v) => {
+                            App.set-enabled(v);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.border;
+            }
+        }
+        // contenuto
+        Rectangle {
+            horizontal-stretch: 1;
+            if App.page == 0: MappingsPage {
+                width: parent.width;
+                height: parent.height;
+            }
+            if App.page == 1: MacrosPage {
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+    }
+
+    // finestra modale di cattura (tasto mouse o combinazione)
+    if App.capture-mode == 1 || App.capture-mode == 2: Rectangle {
+        background: #00000070;
+        TouchArea { }
+        Rectangle {
+            width: 380px;
+            height: 200px;
+            border-radius: 9px;
+            background: Theme.window;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 22px;
+                spacing: 10px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        width: 34px;
+                        height: 34px;
+                        source: App.capture-mode == 1 ? @image-url("icons/mouse.svg") : @image-url("icons/keyboard.svg");
+                        colorize: Theme.accent;
+                    }
+                }
+                Text {
+                    text: App.capture-mode == 1 ? "Premi il tasto del mouse da rimappare" : (App.capture-preview == "" ? "Premi il tasto o la combinazione" : App.capture-preview);
+                    color: Theme.fg;
+                    font-size: Theme.font-size * 1.15;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Dim {
+                    text: App.capture-mode == 1 ? "Anche la rotella. Il tasto sinistro non si può rimappare da qui." : "Si conferma quando rilasci tutti i tasti.";
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 6px;
+                    QButton {
+                        icon: @image-url("icons/close.svg");
+                        text: "Annulla";
+                        clicked => {
+                            App.cancel-capture();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

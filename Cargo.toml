@@ -1,0 +1,23 @@
+[package]
+name = "quickmap"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "renderer-software"] }
+evdev = "0.13"
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+inotify = { version = "0.11", default-features = false }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

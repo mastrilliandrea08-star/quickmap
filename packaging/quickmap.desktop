@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=QuickMap
+GenericName=Rimappatura mouse
+Comment=Rimappa i tasti del mouse e crea macro
+Exec=@BIN@
+Icon=quickmap
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=mouse;remap;macro;tasti;
+StartupWMClass=quickmap

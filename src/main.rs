@@ -2,6 +2,7 @@ mod config;
 mod engine;
 mod ipc;
 mod keys;
+mod kde;
 mod tray;
 mod gui;
 mod theme;

@@ -445,11 +445,24 @@ struct Engine {
     /// Aprire un nodo evdev costa 4-16 ms: senza questa cache ogni ricarica
     /// della config riaprirebbe tutto e bloccherebbe il cursore per ~200 ms.
     known: std::collections::HashMap<PathBuf, Option<String>>,
+    /// Nodo del dispositivo virtuale (es. "event31"), per copiarvi le impostazioni di KDE.
+    virt_sys: Option<String>,
     paused: bool,
     out: Out,
 }
 
+fn sys_name(p: &Path) -> Option<String> {
+    p.file_name().and_then(|n| n.to_str()).map(String::from)
+}
+
 impl Engine {
+    /// Copia accelerazione e scorrimento di KDE dal mouse fisico al dispositivo virtuale.
+    fn sync_kde(&self, path: &Path) {
+        if let (Some(from), Some(to)) = (sys_name(path), self.virt_sys.clone()) {
+            crate::kde::sync_async(from, to);
+        }
+    }
+
     fn clear(&mut self) {
         for mut d in self.devs.drain(..) {
             d.release_all(&self.out);
@@ -476,6 +489,8 @@ impl Engine {
                 eprintln!("quickmap: rilascio {name}");
             } else {
                 d.set_map(map);
+                let p = d.path.clone();
+                self.sync_kde(&p);
                 i += 1;
             }
         }
@@ -528,6 +543,7 @@ impl Engine {
             macros: Vec::new(),
         };
         d.set_map(map);
+        self.sync_kde(path);
         self.devs.push(d);
     }
 }
@@ -538,8 +554,15 @@ fn pollfd(fd: RawFd) -> libc::pollfd {
 
 /// Ciclo principale del motore (blocca il thread chiamante).
 pub fn run(rx: Receiver<Ctrl>, handle: EngineHandle) -> std::io::Result<()> {
-    let out: Out = Arc::new(Mutex::new(create_virtual()?));
-    let mut eng = Engine { cfg: Config::default(), devs: Vec::new(), known: Default::default(), paused: false, out };
+    let mut vdev = create_virtual()?;
+    let virt_sys = vdev
+        .enumerate_dev_nodes_blocking()
+        .ok()
+        .and_then(|mut it| it.find_map(|p| p.ok()))
+        .and_then(|p| sys_name(&p));
+    let out: Out = Arc::new(Mutex::new(vdev));
+    let mut eng =
+        Engine { cfg: Config::default(), devs: Vec::new(), known: Default::default(), virt_sys, paused: false, out };
     install_signal_handlers(handle.wake.as_raw_fd());
     eng.rebuild();
 

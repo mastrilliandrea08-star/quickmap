@@ -41,8 +41,10 @@ Serve l'utente nel gruppo `input` (per `/dev/input/event*` e `/dev/uinput`).
   sinistro è escluso dalla cattura (serve per cliccare "Annulla").
 
 ## Note
-- Il mouse rimappato appare al sistema come "QuickMap": se usi un'accelerazione
-  personalizzata, impostala su quel dispositivo nelle Impostazioni di sistema.
+- Il mouse rimappato appare al sistema come "QuickMap". Su KDE il servizio copia da solo
+  (via D-Bus di KWin) accelerazione, velocità e scorrimento del mouse fisico sul dispositivo
+  virtuale, quando prende il mouse e a ogni salvataggio. Se cambi le impostazioni del mouse
+  mentre è rimappato, premi Salva nella finestra (o riavvia il servizio) per ricopiarle.
 - I nomi dei mouse sono quelli di evdev; più dispositivi con lo stesso nome usano lo stesso profilo.
 
 ## Test
